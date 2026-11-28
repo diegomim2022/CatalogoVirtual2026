@@ -267,7 +267,13 @@ export function finishLogin() {
 }
 
 export function logout() {
-  state.currentUser = null;
+  state.currentUser = {
+    id: 'visitante-' + Date.now().toString().slice(-4),
+    name: 'Visitante',
+    type: 'Usuario Final',
+    phone: '',
+    isGuestWholesale: false
+  };
   state.cart = [];
   state.searchQuery = '';
   state.selectedCategory = 'all';
@@ -282,7 +288,12 @@ export function logout() {
   const nanoBtn = document.getElementById('nav-btn-nano');
   if (nanoBtn) nanoBtn.classList.add('nav-item-nano-hidden');
 
-  window.navigateTo('login');
+  repriceCart();
+  renderHeader();
+  updateWholesaleUi();
+  updateCartBadge();
+  window.navigateTo('home');
+  showToast('Sesión cerrada · Modo Visitante');
 }
 
 export function renderHeader() {

@@ -54,8 +54,11 @@ import {
   handleHeaderUserClick,
   logout,
   requestAdminAccess,
-  closeAdminPinModal
+  closeAdminPinModal,
+  renderHeader,
+  updateWholesaleUi
 } from './auth.js';
+import { restoreSession } from './storage.js';
 import {
   renderAnalytics,
   generatePromoMessage,
@@ -156,8 +159,20 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Start on login and load data
-  navigateTo('login');
+  // Pre-set visitor session if none exists so header & UI are ready immediately
+  if (!restoreSession()) {
+    state.currentUser = {
+      id: 'visitante-' + Date.now().toString().slice(-4),
+      name: 'Visitante',
+      type: 'Usuario Final',
+      phone: ''
+    };
+  }
+  renderHeader();
+  updateWholesaleUi();
+
+  // Start directly on home catalog and load data
+  navigateTo('home');
   initData();
 });
 
