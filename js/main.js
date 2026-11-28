@@ -46,6 +46,12 @@ import {
 } from './detail.js';
 import {
   initLogin,
+  initWholesaleModal,
+  openWholesaleModal,
+  closeWholesaleModal,
+  switchWholesaleTab,
+  switchToRetailMode,
+  handleHeaderUserClick,
   logout,
   requestAdminAccess,
   closeAdminPinModal
@@ -102,8 +108,9 @@ export function navigateTo(screenId) {
 
 // ---- INITIALIZATION (consolidated single listener) ----
 document.addEventListener('DOMContentLoaded', () => {
-  // Login flow
+  // Login & wholesale modal flow
   initLogin();
+  initWholesaleModal();
 
   // Search with debounce and immediate Enter support
   const searchInput = document.getElementById('search-input');
@@ -179,6 +186,11 @@ Object.assign(window, {
   toggleZoom,
   navigateTo,
   logout,
+  openWholesaleModal,
+  closeWholesaleModal,
+  switchWholesaleTab,
+  switchToRetailMode,
+  handleHeaderUserClick,
   selectCategory,
   renderPromoBanner,
   renderAnalytics,

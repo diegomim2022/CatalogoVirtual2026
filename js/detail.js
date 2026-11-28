@@ -18,6 +18,7 @@ import {
 } from './state.js';
 import { openZoom } from './zoom.js';
 import { renderCatalog } from './catalog.js';
+import { checkWholesaleMinimum } from './orders.js';
 
 export function openProduct(productId, startAtVideo = false) {
   state.selectedProduct = PRODUCTS.find(p => p.id === productId) ||
@@ -231,6 +232,19 @@ export function renderDetail() {
   
   document.getElementById('detail-price').textContent = formatCurrency(price);
 
+  const wsDetailBtn = document.getElementById('detail-wholesale-link');
+  if (wsDetailBtn && state.currentUser) {
+    if (state.currentUser.type === 'Mayorista') {
+      wsDetailBtn.textContent = state.currentUser.isGuestWholesale
+        ? `💎 Precio Mayorista activo (mín. ${formatCurrency(CONFIG.wholesaleMinOrder)})`
+        : '💎 Precio Mayorista activo';
+      wsDetailBtn.onclick = () => window.switchToRetailMode();
+    } else {
+      wsDetailBtn.textContent = '💼 ¿Tienes tienda? Ver precio Mayorista';
+      wsDetailBtn.onclick = () => window.openWholesaleModal('new');
+    }
+  }
+
   const stockEl = document.getElementById('detail-stock');
   stockEl.className = `detail-stock ${inStock ? 'in-stock' : 'out-of-stock'}`;
   stockEl.innerHTML = inStock
@@ -415,10 +429,11 @@ export function changeDetailQty(delta) {
 export function orderSingleProductWhatsApp() {
   const product = state.selectedProduct;
   if (!product || product.stock === 0) return;
-  
+
   const qty = state.detailQty;
   const price = getProductPrice(product);
   const total = price * qty;
+  if (!checkWholesaleMinimum(total)) return;
   
   let msg = `*NUEVO PEDIDO DIRECTO* 📦\n\n`;
   msg += `*Producto:* ${product.name}\n`;

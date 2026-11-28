@@ -17,7 +17,7 @@ import {
 } from './state.js';
 import { restoreSession } from './storage.js';
 import { renderSkeletons, startPromoRotation } from './catalog.js';
-import { renderHeader, handlePostLogin } from './auth.js';
+import { renderHeader, handlePostLogin, loginAsVisitor, openWholesaleModal } from './auth.js';
 
 export function parseCSV(csv) {
   if (!csv) return [];
@@ -201,11 +201,16 @@ export async function initData() {
     Analytics.setWebAppUrl(CONFIG.analyticsWebAppUrl);
   }
 
-  // Restore session if available
+  // Restore session if available; otherwise enter directly without Login gate
   if (restoreSession()) {
     handlePostLogin();
   } else {
-    window.navigateTo('login');
+    loginAsVisitor();
+    const urlParams = new URLSearchParams(window.location.search);
+    const wantWholesale = urlParams.get('mayorista') === '1' || urlParams.get('modo') === 'mayorista';
+    if (wantWholesale) {
+      openWholesaleModal('new');
+    }
   }
 
   renderHeader();

@@ -93,11 +93,11 @@
 
       <!-- Header -->
       <div class="app-header">
-        <div class="header-user">
+        <div class="header-user header-user-clickable" id="header-user-switch" role="button" tabindex="0" onclick="handleHeaderUserClick()" title="Cambiar entre Visitante y Mayorista">
           <div class="header-avatar" id="header-avatar">C</div>
           <div class="header-info">
             <h2 id="header-user-name">Usuario</h2>
-            <p id="header-user-type">Cliente</p>
+            <p id="header-user-type" class="header-user-type-pill">Cliente</p>
           </div>
         </div>
         <div class="header-actions">
@@ -113,6 +113,12 @@
           <span class="search-icon">🔍</span>
           <input type="text" id="search-input" placeholder="Buscar productos, referencias...">
         </div>
+      </div>
+
+      <!-- Wholesale quick-switch CTA bar -->
+      <div id="wholesale-cta-bar" class="wholesale-cta-bar">
+        <span class="wholesale-cta-text">💼 ¿Eres Mayorista? Toca para ver precios al por mayor</span>
+        <button type="button" class="wholesale-cta-btn" onclick="openWholesaleModal('new')">Soy Mayorista →</button>
       </div>
 
       <!-- Promo banner -->
@@ -166,6 +172,9 @@
           <div class="detail-price-row">
             <span class="detail-price" id="detail-price"></span>
           </div>
+          <button type="button" class="detail-wholesale-link" id="detail-wholesale-link" onclick="openWholesaleModal('new')">
+            💼 ¿Tienes tienda? Ver precio Mayorista
+          </button>
 
           <div class="detail-stock" id="detail-stock"></div>
 
@@ -217,6 +226,7 @@
       </div>
 
       <div id="cart-footer" class="cart-footer" style="display: none;">
+        <div id="cart-wholesale-notice" class="cart-wholesale-notice" style="display: none;"></div>
         <div class="cart-total-row">
           <span class="total-label">Total del pedido</span>
           <span class="total-amount" id="cart-total">$0</span>
@@ -416,6 +426,45 @@
       </div>
     </div>
 
+    <!-- ==================== WHOLESALE ACCESS MODAL ==================== -->
+    <div id="wholesale-access-modal" class="admin-pin-overlay">
+      <div class="admin-pin-card wholesale-modal-card">
+        <div class="admin-pin-header" style="margin-bottom: 14px;">
+          <span>💼</span>
+          <h3>Acceso Mayoristas</h3>
+          <p>Activa precios al por mayor para tu negocio</p>
+        </div>
+        <div class="wholesale-tabs">
+          <button type="button" id="ws-tab-new" class="wholesale-tab active" onclick="switchWholesaleTab('new')">Soy tienda nueva</button>
+          <button type="button" id="ws-tab-reg" class="wholesale-tab" onclick="switchWholesaleTab('reg')">Ya soy cliente</button>
+        </div>
+
+        <form id="ws-new-form" class="wholesale-form">
+          <input type="text" id="ws-new-name" placeholder="Tu nombre o tienda" required>
+          <input type="text" id="ws-new-city" placeholder="Ciudad (ej. Bogotá, Medellín)" required>
+          <input type="tel" id="ws-new-phone" placeholder="WhatsApp (ej. 315...)" required>
+          <div id="ws-new-error" class="admin-pin-error"></div>
+          <p class="wholesale-min-hint">Pedido mínimo mayorista: <strong>$200.000 COP</strong></p>
+          <div class="admin-pin-actions">
+            <button type="button" class="btn btn-secondary" onclick="closeWholesaleModal()" style="flex:1;">Cancelar</button>
+            <button type="submit" class="btn btn-primary" style="flex:1.4;">Ver Precios</button>
+          </div>
+          <a href="https://wa.me/573158512091?text=Hola%20quiero%20informaci%C3%B3n%20para%20comprar%20al%20por%20mayor" target="_blank" class="wholesale-wa-direct">
+            📲 Hablar con asesor Mayorista por WhatsApp
+          </a>
+        </form>
+
+        <form id="ws-reg-form" class="wholesale-form" style="display: none;">
+          <input type="text" id="ws-reg-id" placeholder="Número de Documento registrado" autocomplete="off">
+          <div id="ws-reg-error" class="admin-pin-error"></div>
+          <div class="admin-pin-actions">
+            <button type="button" class="btn btn-secondary" onclick="closeWholesaleModal()" style="flex:1;">Cancelar</button>
+            <button type="submit" class="btn btn-primary" style="flex:1.4;">Validar</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
     <!-- ==================== ADMIN PIN MODAL ==================== -->
     <div id="admin-pin-modal" class="admin-pin-overlay">
       <div class="admin-pin-card">
@@ -525,7 +574,7 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
   <script src="analytics.js?v=2.5"></script>
   <script src="nano.js?v=2.5"></script>
-  <script type="module" src="js/main.js?v=3.4"></script>
+  <script type="module" src="js/main.js?v=3.6"></script>
 </body>
 
 </html>

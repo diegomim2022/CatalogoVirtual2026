@@ -9,9 +9,10 @@ import {
   DEMO_CLIENTS
 } from './state.js';
 import { persistSession } from './storage.js';
-import { updateCartBadge } from './cart.js';
-import { openProduct } from './detail.js';
-import { stopPromoRotation } from './catalog.js';
+import { updateCartBadge, repriceCart } from './cart.js';
+import { openProduct, renderDetail } from './detail.js';
+import { stopPromoRotation, renderCatalog } from './catalog.js';
+import { formatCurrency, showToast } from './utils.js';
 
 export function initLogin() {
   const btnVisitor = document.getElementById('btn-enter-visitor');
@@ -80,8 +81,10 @@ export function handleWholesaleLogin(e) {
       id: registeredClient.id,
       name: registeredClient.name,
       type: 'Mayorista',
-      phone: registeredClient.phone
+      phone: registeredClient.phone,
+      isGuestWholesale: false
     };
+    repriceCart();
     errorEl.classList.remove('show');
     finishLogin();
   } else {
@@ -93,7 +96,7 @@ export function handleWholesaleLogin(e) {
 
 export function handlePostLogin() {
   const urlParams = new URLSearchParams(window.location.search);
-  const prodId = urlParams.get('producto');
+  const prodId = urlParams.get('producto') || urlParams.get('ref');
   const productExists = PRODUCTS.some(p => p.id === prodId || p.reference === prodId || p.rawId === prodId);
 
   if (prodId && productExists) {
@@ -103,11 +106,152 @@ export function handlePostLogin() {
   }
 
   updateCartBadge();
+  updateWholesaleUi();
+}
 
+export function updateWholesaleUi() {
   // Restaurar visibilidad de pestaña Nanocarbon
   const nanoBtn = document.getElementById('nav-btn-nano');
   if (nanoBtn && state.currentUser) {
     nanoBtn.classList.toggle('nav-item-nano-hidden', state.currentUser.type !== 'Mayorista');
+  }
+
+  const bar = document.getElementById('wholesale-cta-bar');
+  if (!bar || !state.currentUser) return;
+
+  if (state.currentUser.type === 'Mayorista') {
+    const minNote = state.currentUser.isGuestWholesale
+      ? ` • Mín. ${formatCurrency(CONFIG.wholesaleMinOrder)}`
+      : '';
+    bar.classList.add('is-wholesale');
+    bar.innerHTML = `
+      <span class="wholesale-cta-text">💎 Precios Mayoristas activos${minNote}</span>
+      <button type="button" class="wholesale-cta-btn secondary" onclick="switchToRetailMode()">Ver Detal</button>
+    `;
+  } else {
+    bar.classList.remove('is-wholesale');
+    bar.innerHTML = `
+      <span class="wholesale-cta-text">💼 ¿Eres Mayorista? Toca para ver lista de precios</span>
+      <button type="button" class="wholesale-cta-btn" onclick="openWholesaleModal('new')">Soy Mayorista →</button>
+    `;
+  }
+}
+
+export function handleHeaderUserClick() {
+  if (state.currentUser?.type === 'Mayorista') {
+    switchToRetailMode();
+  } else {
+    openWholesaleModal('new');
+  }
+}
+
+export function openWholesaleModal(tab = 'new') {
+  const modal = document.getElementById('wholesale-access-modal');
+  if (!modal) return;
+  switchWholesaleTab(tab);
+  const err1 = document.getElementById('ws-reg-error');
+  const err2 = document.getElementById('ws-new-error');
+  if (err1) err1.textContent = '';
+  if (err2) err2.textContent = '';
+  modal.classList.add('show');
+}
+
+export function closeWholesaleModal() {
+  const modal = document.getElementById('wholesale-access-modal');
+  if (modal) modal.classList.remove('show');
+}
+
+export function switchWholesaleTab(tab) {
+  const isNew = tab === 'new';
+  const btnNew = document.getElementById('ws-tab-new');
+  const btnReg = document.getElementById('ws-tab-reg');
+  const formNew = document.getElementById('ws-new-form');
+  const formReg = document.getElementById('ws-reg-form');
+  if (btnNew) btnNew.classList.toggle('active', isNew);
+  if (btnReg) btnReg.classList.toggle('active', !isNew);
+  if (formNew) formNew.style.display = isNew ? 'block' : 'none';
+  if (formReg) formReg.style.display = isNew ? 'none' : 'block';
+}
+
+export function switchToRetailMode() {
+  state.currentUser = {
+    id: 'visitante-' + Date.now().toString().slice(-4),
+    name: 'Visitante',
+    type: 'Usuario Final',
+    phone: '',
+    isGuestWholesale: false
+  };
+  repriceCart();
+  renderHeader();
+  updateWholesaleUi();
+  persistSession();
+  if (state.currentScreen === 'detail') renderDetail();
+  else renderCatalog();
+  showToast('Mostrando precios de Usuario Final');
+}
+
+export function initWholesaleModal() {
+  const regForm = document.getElementById('ws-reg-form');
+  const newForm = document.getElementById('ws-new-form');
+
+  if (regForm) {
+    regForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const doc = (document.getElementById('ws-reg-id')?.value || '').trim().replace(/[<>"'&]/g, '');
+      const err = document.getElementById('ws-reg-error');
+      const client = DEMO_CLIENTS.find(c => c.id === doc);
+      if (!client) {
+        if (err) err.textContent = 'Documento no encontrado. Usa "Soy tienda nueva" para ver precios.';
+        return;
+      }
+      state.currentUser = {
+        id: client.id,
+        name: client.name,
+        type: 'Mayorista',
+        phone: client.phone,
+        isGuestWholesale: false
+      };
+      repriceCart();
+      renderHeader();
+      updateWholesaleUi();
+      persistSession();
+      closeWholesaleModal();
+      if (state.currentScreen === 'detail') renderDetail();
+      else renderCatalog();
+      showToast(`Bienvenido ${client.name} · Precios Mayoristas activos`);
+    });
+  }
+
+  if (newForm) {
+    newForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = (document.getElementById('ws-new-name')?.value || '').trim().replace(/[<>"'&]/g, '');
+      const city = (document.getElementById('ws-new-city')?.value || '').trim().replace(/[<>"'&]/g, '');
+      const phone = (document.getElementById('ws-new-phone')?.value || '').replace(/\D/g, '');
+      const err = document.getElementById('ws-new-error');
+      if (name.length < 2 || phone.length < 7) {
+        if (err) err.textContent = 'Ingresa tu nombre/negocio y un WhatsApp válido.';
+        return;
+      }
+      state.currentUser = {
+        id: 'MAY-' + phone.slice(-6),
+        name: city ? `${name} (${city})` : name,
+        type: 'Mayorista',
+        phone: phone,
+        isGuestWholesale: true
+      };
+      repriceCart();
+      renderHeader();
+      updateWholesaleUi();
+      persistSession();
+      closeWholesaleModal();
+      if (typeof Analytics !== 'undefined') {
+        Analytics.trackAccess(state.currentUser.id, state.currentUser.name);
+      }
+      if (state.currentScreen === 'detail') renderDetail();
+      else renderCatalog();
+      showToast(`Precios Mayoristas activos · Mínimo ${formatCurrency(CONFIG.wholesaleMinOrder)}`);
+    });
   }
 }
 
@@ -150,7 +294,15 @@ export function renderHeader() {
   const userName = state.currentUser.name || 'Cliente';
   if (el) el.textContent = userName;
   if (avatar) avatar.textContent = userName.charAt(0).toUpperCase();
-  if (type) type.textContent = state.currentUser.type === 'Mayorista' ? '💎 Mayorista' : '👤 Usuario Final';
+  if (type) {
+    if (state.currentUser.type === 'Mayorista') {
+      type.textContent = '💎 Mayorista · Cambiar a Detal';
+      type.classList.add('is-wholesale');
+    } else {
+      type.textContent = '👤 Visitante · Clic aquí: Soy Mayorista 💼';
+      type.classList.remove('is-wholesale');
+    }
+  }
 }
 
 export function requestAdminAccess() {

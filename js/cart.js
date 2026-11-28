@@ -2,9 +2,22 @@
 // GESTIÓN DEL CARRITO DE COMPRAS
 // ============================================
 
+import { CONFIG } from './config.js';
 import { state, PRODUCTS } from './state.js';
 import { showToast, getProductPrice, escapeHtml, formatCurrency } from './utils.js';
 import { persistSession } from './storage.js';
+
+export function repriceCart() {
+  if (!Array.isArray(state.cart) || state.cart.length === 0) return;
+  state.cart.forEach(item => {
+    const product = PRODUCTS.find(p => p.id === item.productId);
+    if (product) {
+      item.price = getProductPrice(product);
+    }
+  });
+  persistSession();
+  updateCartBadge();
+}
 
 export function getCartCount() {
   return state.cart.reduce((sum, item) => sum + item.qty, 0);
@@ -130,9 +143,21 @@ export function renderCart() {
   }).join('');
 
   // Update total
+  const total = getCartTotal();
   const cartTotalEl = document.getElementById('cart-total');
   if (cartTotalEl) {
-    cartTotalEl.textContent = formatCurrency(getCartTotal());
+    cartTotalEl.textContent = formatCurrency(total);
+  }
+
+  const noticeEl = document.getElementById('cart-wholesale-notice');
+  if (noticeEl) {
+    if (state.currentUser?.isGuestWholesale && total < CONFIG.wholesaleMinOrder) {
+      const missing = CONFIG.wholesaleMinOrder - total;
+      noticeEl.textContent = `💼 Pedido mínimo mayorista: ${formatCurrency(CONFIG.wholesaleMinOrder)} (te faltan ${formatCurrency(missing)})`;
+      noticeEl.style.display = 'block';
+    } else {
+      noticeEl.style.display = 'none';
+    }
   }
 }
 

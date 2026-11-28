@@ -3,14 +3,27 @@
 // ============================================
 
 import { CONFIG } from './config.js';
-import { escapeHtml, formatCurrency, formatDate, generateOrderId } from './utils.js';
+import { escapeHtml, formatCurrency, formatDate, generateOrderId, showToast } from './utils.js';
 import { saveOrders, persistSession } from './storage.js';
 import { state } from './state.js';
 import { getCartTotal, updateCartBadge } from './cart.js';
 
+export function checkWholesaleMinimum(total) {
+  if (state.currentUser?.isGuestWholesale && total < CONFIG.wholesaleMinOrder) {
+    const missing = CONFIG.wholesaleMinOrder - total;
+    showToast(
+      `Pedido mínimo mayorista: ${formatCurrency(CONFIG.wholesaleMinOrder)} (te faltan ${formatCurrency(missing)}). Agrega más productos o cambia a Detal.`,
+      'warning'
+    );
+    return false;
+  }
+  return true;
+}
+
 // ---- ORDER CONFIRMATION ----
 export function goToConfirmation() {
   if (state.cart.length === 0) return;
+  if (!checkWholesaleMinimum(getCartTotal())) return;
   if (typeof window.navigateTo === 'function') {
     window.navigateTo('confirm');
   }
