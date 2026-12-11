@@ -8,12 +8,17 @@
     --av-accent-2: #6366F1;
     --av-pink: #F43F5E;
     --av-dark: #0F172A;
-    --av-z: 160;
-    --av-drawer-z: 1050;
+    --av-z: 260;
+    --av-drawer-z: 1500;
     position: fixed;
     inset: 0;
     pointer-events: none;
     z-index: var(--av-z);
+}
+
+/* Elevar el stacking context completo al abrir el chat para quedar sobre .bottom-nav (z-index: 200) y .toast (1000) */
+.mas-avatar-root.is-drawer-open {
+    z-index: var(--av-drawer-z);
 }
 
 .mas-avatar-root.is-hidden {
@@ -340,6 +345,12 @@
 
 .mas-avatar-ctrl:active {
     transform: scale(0.92);
+}
+
+.mas-avatar-ctrl.is-listening {
+    background: var(--av-pink);
+    color: #fff;
+    animation: mas-halo-pulse 0.7s ease-in-out infinite;
 }
 
 .mas-avatar-ctrl-desktop {
@@ -726,6 +737,60 @@
 
 .mas-drawer-quick::-webkit-scrollbar {
     display: none;
+}
+
+/* Indicador en vivo de reconocimiento de voz */
+.mas-voice-banner {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 14px;
+    background: linear-gradient(135deg, #FEF2F2, #FFF1F2);
+    border-top: 1px solid #FECDD3;
+    color: #9F1239;
+    font-size: 12.5px;
+    font-weight: 600;
+    flex-shrink: 0;
+}
+
+.mas-voice-banner.is-active {
+    display: flex;
+}
+
+.mas-voice-banner-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.mas-voice-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--av-pink);
+    flex-shrink: 0;
+    animation: mas-halo-pulse 0.75s ease-in-out infinite;
+}
+
+.mas-voice-transcript {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mas-voice-stop {
+    border: none;
+    background: #FFE4E6;
+    color: #9F1239;
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    flex-shrink: 0;
 }
 
 .mas-quick-chip {

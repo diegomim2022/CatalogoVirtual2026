@@ -54,6 +54,8 @@ let speakFallbackTimer = null;
 let bubbleTimer = null;
 let recognition = null;
 let isListening = false;
+let didSubmitVoice = false;
+let cachedVoices = [];
 let hasRealVideoClips = false;
 let hasCutoutPoses = false;
 
@@ -266,7 +268,7 @@ function speakWithBrowserTts(text) {
   utter.rate = 1.04;
   utter.pitch = 1.06;
 
-  const voices = window.speechSynthesis.getVoices?.() || [];
+  const voices = cachedVoices.length > 0 ? cachedVoices : (window.speechSynthesis.getVoices?.() || []);
   const preferred = voices.find(v => /es-(CO|MX|US|ES)/i.test(v.lang) && /female|paulina|monica|salome|dalia|sabina|sofia|helena|paloma|google español/i.test(v.name))
     || voices.find(v => /^es/i.test(v.lang));
   if (preferred) utter.voice = preferred;
@@ -338,7 +340,6 @@ function buildAvatarMarkup() {
   const greeting = escapeHtml(manifest.greeting || FALLBACK_MANIFEST.greeting);
   const poster = resolvePoseUrl('reposo');
   const headshot = resolveAssetUrl(manifest?.media?.headshot || '');
-  const hasSpeech = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
 
   const root = document.createElement('div');
   root.id = 'mas-avatar-root';
@@ -411,8 +412,8 @@ function buildAvatarMarkup() {
 
       <!-- Barra de controles flotantes estilo waoo.pe -->
       <div class="mas-avatar-toolbar" role="toolbar" aria-label="Controles del avatar">
+        <button type="button" class="mas-avatar-ctrl" data-avatar-action="voice" data-role="voice-btn" title="Preguntar por voz a ${name}" aria-label="Preguntar por voz">🎤</button>
         <button type="button" class="mas-avatar-ctrl" data-avatar-action="open-chat" title="Escribirle a ${name}" aria-label="Abrir chat">💬</button>
-        ${hasSpeech ? `<button type="button" class="mas-avatar-ctrl" data-avatar-action="voice" title="Hablar por micrófono" aria-label="Dictar por voz">🎤</button>` : ''}
         <button type="button" class="mas-avatar-ctrl" data-avatar-action="toggle-mute" data-role="mute-btn" title="Activar o silenciar voz" aria-label="Silenciar audio">🔇</button>
         <button type="button" class="mas-avatar-ctrl mas-avatar-ctrl-desktop" data-avatar-action="resize-down" title="Reducir tamaño" aria-label="Reducir tamaño">－</button>
         <button type="button" class="mas-avatar-ctrl mas-avatar-ctrl-desktop" data-avatar-action="resize-up" title="Aumentar tamaño" aria-label="Aumentar tamaño">＋</button>
@@ -448,16 +449,24 @@ function buildAvatarMarkup() {
 
       <div id="mas-drawer-quick" class="mas-drawer-quick"></div>
 
+      <div id="mas-voice-banner" class="mas-voice-banner" role="status" aria-live="polite">
+        <div class="mas-voice-banner-left">
+          <span class="mas-voice-dot" aria-hidden="true"></span>
+          <span id="mas-voice-transcript" class="mas-voice-transcript">Escuchando... habla ahora</span>
+        </div>
+        <button type="button" class="mas-voice-stop" data-avatar-action="stop-voice">Detener</button>
+      </div>
+
       <form id="mas-drawer-form" class="mas-drawer-form">
         <input
           type="text"
           id="mas-drawer-input"
           class="mas-drawer-input"
-          placeholder="Ej: cargador tipo C, mayorista, ofertas..."
+          placeholder="Escribe o toca 🎤 para preguntar..."
           autocomplete="off"
           maxlength="160"
         >
-        ${hasSpeech ? `<button type="button" id="mas-drawer-mic" class="mas-drawer-mic" data-avatar-action="voice" title="Hablar" aria-label="Hablar por micrófono">🎤</button>` : ''}
+        <button type="button" id="mas-drawer-mic" class="mas-drawer-mic" data-avatar-action="voice" data-role="voice-btn" title="Preguntar con tu voz" aria-label="Preguntar por micrófono">🎤</button>
         <button type="submit" class="mas-drawer-send" aria-label="Enviar mensaje">➤</button>
       </form>
     </aside>
@@ -479,6 +488,8 @@ function buildAvatarMarkup() {
   dom.statusLabel = root.querySelector('#mas-drawer-status');
   dom.messages = root.querySelector('#mas-drawer-messages');
   dom.quickBar = root.querySelector('#mas-drawer-quick');
+  dom.voiceBanner = root.querySelector('#mas-voice-banner');
+  dom.voiceTranscript = root.querySelector('#mas-voice-transcript');
   dom.form = root.querySelector('#mas-drawer-form');
   dom.input = root.querySelector('#mas-drawer-input');
   dom.micBtn = root.querySelector('#mas-drawer-mic');
@@ -755,7 +766,7 @@ function showInitialBubble() {
   }, 9500);
 }
 
-export function openDrawer() {
+export function openDrawer({ silentGreeting = false } = {}) {
   if (!dom.drawer || !dom.backdrop) return;
   dismissBubble(true);
   isDrawerOpen = true;
@@ -777,7 +788,9 @@ export function openDrawer() {
       categories: [],
       actions: []
     });
-    playAvatarClip('saludo', { speechText: manifest.greeting || FALLBACK_MANIFEST.greeting });
+    if (!silentGreeting) {
+      playAvatarClip('saludo', { speechText: manifest.greeting || FALLBACK_MANIFEST.greeting });
+    }
   }
 
   setTimeout(() => {
@@ -802,11 +815,19 @@ export function closeDrawer() {
   }, 260);
 }
 
+function syncVoiceButtons(active) {
+  dom.root?.querySelectorAll('[data-role="voice-btn"]').forEach(btn => {
+    btn.classList.toggle('is-listening', Boolean(active));
+    btn.setAttribute('aria-pressed', String(Boolean(active)));
+  });
+  dom.voiceBanner?.classList.toggle('is-active', Boolean(active));
+}
+
 function startVoiceInput() {
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SpeechRecognition) {
-    showToast('Tu navegador no soporta dictado por voz. Escribe tu consulta.', 'warning');
-    openDrawer();
+    showToast('Abre el catálogo en Chrome, Edge o Safari para usar preguntas por voz.', 'warning');
+    if (!isDrawerOpen) openDrawer({ silentGreeting: true });
     return;
   }
 
@@ -815,49 +836,107 @@ function startVoiceInput() {
     return;
   }
 
-  if (!isDrawerOpen) openDrawer();
+  // Al preguntar por voz, activamos automáticamente la voz de respuesta de Sofía
+  stopBrowserSpeech();
+  if (isMuted) {
+    isMuted = false;
+    syncMuteButtons();
+  }
+
+  if (!isDrawerOpen) openDrawer({ silentGreeting: true });
+
+  didSubmitVoice = false;
+  let lastInterim = '';
 
   recognition = new SpeechRecognition();
   recognition.lang = 'es-CO';
-  recognition.interimResults = false;
+  recognition.continuous = false;
+  recognition.interimResults = true;
   recognition.maxAlternatives = 1;
 
   recognition.onstart = () => {
     isListening = true;
-    dom.micBtn?.classList.add('is-listening');
+    syncVoiceButtons(true);
+    if (dom.voiceTranscript) dom.voiceTranscript.textContent = 'Escuchando... habla ahora';
     setAvatarVisualState('listening');
   };
 
   recognition.onresult = (event) => {
-    const transcript = event.results?.[0]?.[0]?.transcript || '';
-    if (transcript.trim()) {
-      handleUserQuery(transcript.trim());
+    let interimText = '';
+    let finalText = '';
+
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const piece = event.results[i]?.[0]?.transcript || '';
+      if (event.results[i].isFinal) {
+        finalText += piece;
+      } else {
+        interimText += piece;
+      }
+    }
+
+    const preview = (finalText || interimText).trim();
+    if (preview) {
+      lastInterim = preview;
+      if (dom.voiceTranscript) dom.voiceTranscript.textContent = `"${preview}"`;
+      if (dom.input) dom.input.value = preview;
+    }
+
+    if (finalText.trim()) {
+      didSubmitVoice = true;
+      const query = finalText.trim();
+      if (dom.input) dom.input.value = '';
+      stopVoiceInput({ keepVisualState: true });
+      handleUserQuery(query);
     }
   };
 
-  recognition.onerror = () => {
+  recognition.onerror = (event) => {
+    const code = event?.error || '';
     stopVoiceInput();
-    showToast('No pude escucharte. Intenta escribir tu consulta.', 'warning');
+    if (code === 'not-allowed' || code === 'service-not-allowed') {
+      showToast('Permite el acceso al micrófono en tu navegador para hablar con Sofía.', 'error');
+    } else if (code === 'no-speech') {
+      showToast('No escuché tu voz. Toca 🎤 e intenta nuevamente.', 'warning');
+    } else if (code === 'audio-capture') {
+      showToast('No se detectó un micrófono disponible.', 'error');
+    } else if (code === 'network') {
+      showToast('El reconocimiento de voz requiere conexión a internet.', 'warning');
+    } else if (code !== 'aborted') {
+      showToast('No pude reconocerte. Intenta nuevamente o escribe tu consulta.', 'warning');
+    }
   };
 
   recognition.onend = () => {
-    stopVoiceInput();
+    // Si el navegador cortó antes de marcar isFinal pero sí capturó texto, enviarlo
+    if (!didSubmitVoice && lastInterim.trim()) {
+      didSubmitVoice = true;
+      const query = lastInterim.trim();
+      if (dom.input) dom.input.value = '';
+      stopVoiceInput({ keepVisualState: true });
+      handleUserQuery(query);
+      return;
+    }
+    stopVoiceInput({ keepVisualState: didSubmitVoice });
   };
 
   try {
     recognition.start();
   } catch (_) {
     stopVoiceInput();
+    showToast('No se pudo iniciar el micrófono. Verifica los permisos del navegador.', 'warning');
   }
 }
 
-function stopVoiceInput() {
+function stopVoiceInput({ keepVisualState = false } = {}) {
   isListening = false;
-  dom.micBtn?.classList.remove('is-listening');
-  setAvatarVisualState('idle');
+  syncVoiceButtons(false);
+  if (!keepVisualState) {
+    setAvatarVisualState('idle');
+  }
   if (recognition) {
-    try { recognition.stop(); } catch (_) { /* ignore */ }
+    const ref = recognition;
     recognition = null;
+    try { ref.stop(); } catch (_) { /* ignore */ }
   }
 }
 
@@ -897,6 +976,7 @@ function bindEvents() {
     }
     else if (action === 'toggle-mute') toggleMute();
     else if (action === 'voice') startVoiceInput();
+    else if (action === 'stop-voice') stopVoiceInput();
     else if (action === 'resize-down') {
       scaleLevel = Math.max(0, scaleLevel - 1);
       applyScaleState();
@@ -963,6 +1043,15 @@ export async function initAvatar() {
 
   hasRealVideoClips = detectConfiguredClips(manifest);
   hasCutoutPoses = detectConfiguredPoses(manifest);
+
+  // Precargar voces del navegador para TTS en español
+  if ('speechSynthesis' in window) {
+    const loadVoices = () => {
+      cachedVoices = window.speechSynthesis.getVoices?.() || [];
+    };
+    loadVoices();
+    window.speechSynthesis.addEventListener?.('voiceschanged', loadVoices);
+  }
 
   // Precargar poses transparentes en segundo plano para transiciones instantáneas
   if (hasCutoutPoses) {
