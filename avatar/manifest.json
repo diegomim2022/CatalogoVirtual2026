@@ -9,7 +9,8 @@
     "baseUrl": "avatar/clips/",
     "poster": "sofia_reposo.webp",
     "headshot": "sofia_head.webp",
-    "crossfadeMs": 160,
+    "videoHasAudio": false,
+    "crossfadeMs": 180,
     "idleIntervalMs": 9000,
     "poses": {
       "reposo": "sofia_reposo.webp",
@@ -17,11 +18,11 @@
       "hablando": "sofia_hablando.webp"
     },
     "clips": {
-      "saludo": { "webm": "", "mov": "", "loop": false },
+      "saludo": { "webm": "sofia_saludo.alfa.webm", "mov": "", "loop": false },
       "reposo": [
-        { "webm": "", "mov": "" }
+        { "webm": "sofia_reposo.alfa.webm", "mov": "", "loop": true }
       ],
-      "hablando": { "webm": "", "mov": "", "loop": true },
+      "hablando": { "webm": "sofia_hablando.alfa.webm", "mov": "", "loop": true },
       "mayorista": { "webm": "", "mov": "", "loop": false },
       "ofertas": { "webm": "", "mov": "", "loop": false },
       "categorias": { "webm": "", "mov": "", "loop": false },

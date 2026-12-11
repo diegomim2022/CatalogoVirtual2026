@@ -79,13 +79,17 @@ function resolveAssetUrl(path) {
 
 function resolveClipUrl(clipEntry) {
   if (!clipEntry) return '';
-  const useMovFirst = prefersHevcAlpha();
-  const candidates = useMovFirst
-    ? [clipEntry.mov, clipEntry.webm]
-    : [clipEntry.webm, clipEntry.mov];
-
-  const chosen = candidates.find(src => typeof src === 'string' && src.trim() !== '');
+  // En Safari/iOS WebM VP9 NO soporta transparencia (muestra fondo negro):
+  // exigir .mov (HEVC alfa) o caer limpiamente a las poses .webp transparentes.
+  if (prefersHevcAlpha()) {
+    return resolveAssetUrl(clipEntry.mov || '');
+  }
+  const chosen = [clipEntry.webm, clipEntry.mov].find(src => typeof src === 'string' && src.trim() !== '');
   return resolveAssetUrl(chosen || '');
+}
+
+function videoClipsHaveAudio() {
+  return Boolean(hasRealVideoClips && manifest?.media?.videoHasAudio);
 }
 
 function resolvePoseUrl(poseKey) {
@@ -145,36 +149,51 @@ function setAvatarVisualState(visualState) {
   }
 }
 
-function scheduleIdleLoop() {
+function scheduleIdleLoop(delayMs = 0) {
   clearTimeout(idleTimer);
   const idleList = manifest?.media?.clips?.reposo;
   if (!Array.isArray(idleList) || idleList.length === 0) return;
 
-  const interval = manifest?.media?.idleIntervalMs || 9000;
-  idleTimer = setTimeout(() => {
-    const validClips = idleList.filter(c => resolveClipUrl(c));
-    if (validClips.length === 0) return;
+  const validClips = idleList.filter(c => resolveClipUrl(c));
+  if (validClips.length === 0) return;
+
+  const startIdle = () => {
     const pick = validClips[Math.floor(Math.random() * validClips.length)];
-    playVideoEntry(pick, { loop: false, isIdle: true });
-  }, interval);
+    playVideoEntry(pick, { loop: pick.loop !== false, isIdle: true });
+  };
+
+  if (delayMs <= 0) {
+    startIdle();
+  } else {
+    idleTimer = setTimeout(startIdle, delayMs);
+  }
 }
 
 function playVideoEntry(clipEntry, { loop = false, isIdle = false } = {}) {
   const url = resolveClipUrl(clipEntry);
   if (!url || !dom.video0 || !dom.video1) {
-    // Modo cutout / placeholder animado cuando aún no se cargan clips de video reales
     triggerPoseOrPlaceholderAnimation(isIdle ? 'reposo' : 'hablando');
-    return;
+    return false;
   }
 
   clearTimeout(idleTimer);
-  const nextIndex = activeLayerIndex === 0 ? 1 : 0;
   const currentVideo = activeLayerIndex === 0 ? dom.video0 : dom.video1;
+
+  // Evitar recarga/parpadeo si el mismo clip ya está activo y reproduciéndose
+  if (currentVideo.dataset.clipUrl === url && currentVideo.classList.contains('is-active')) {
+    currentVideo.loop = Boolean(loop);
+    if (currentVideo.paused) currentVideo.play().catch(() => {});
+    setAvatarVisualState(isIdle ? 'idle' : 'speaking');
+    return true;
+  }
+
+  const nextIndex = activeLayerIndex === 0 ? 1 : 0;
   const nextVideo = nextIndex === 0 ? dom.video0 : dom.video1;
 
   nextVideo.pause();
   nextVideo.loop = Boolean(loop);
-  nextVideo.muted = isIdle ? true : isMuted;
+  nextVideo.muted = (isIdle || !videoClipsHaveAudio()) ? true : isMuted;
+  nextVideo.dataset.clipUrl = url;
   nextVideo.src = url;
   nextVideo.load();
 
@@ -184,7 +203,6 @@ function playVideoEntry(clipEntry, { loop = false, isIdle = false } = {}) {
     swapped = true;
 
     nextVideo.play().catch(() => {
-      // Fallback silencioso si el navegador bloquea autoplay con audio
       nextVideo.muted = true;
       nextVideo.play().catch(() => {});
     });
@@ -195,24 +213,26 @@ function playVideoEntry(clipEntry, { loop = false, isIdle = false } = {}) {
     dom.stage?.classList.add('has-video');
     setAvatarVisualState(isIdle ? 'idle' : 'speaking');
 
-    const fadeMs = manifest?.media?.crossfadeMs || 140;
+    const fadeMs = manifest?.media?.crossfadeMs || 180;
     setTimeout(() => {
-      currentVideo.pause();
+      if (currentVideo !== nextVideo) currentVideo.pause();
     }, fadeMs + 40);
   };
 
   nextVideo.oncanplay = performSwap;
   nextVideo.onerror = () => {
+    dom.stage?.classList.remove('has-video');
     triggerPoseOrPlaceholderAnimation(isIdle ? 'reposo' : 'hablando');
   };
   nextVideo.onended = () => {
     if (!loop) {
       setAvatarVisualState('idle');
-      scheduleIdleLoop();
+      scheduleIdleLoop(0);
     }
   };
 
-  setTimeout(performSwap, 500);
+  setTimeout(performSwap, 550);
+  return true;
 }
 
 function crossfadePose(poseKey) {
@@ -268,36 +288,54 @@ function triggerPoseOrPlaceholderAnimation(clipKey, { holdDurationMs = 2800 } = 
 }
 
 export function playAvatarClip(clipKey, { speechText = '' } = {}) {
+  clearTimeout(speakFallbackTimer);
   const clips = manifest?.media?.clips || {};
   const entry = clips[clipKey];
+  const isIdle = clipKey === 'reposo';
+
+  let startedVideo = false;
+  let videoLoops = false;
 
   if (Array.isArray(entry)) {
     const valid = entry.filter(c => resolveClipUrl(c));
     if (valid.length > 0) {
-      playVideoEntry(valid[0], { loop: false, isIdle: clipKey === 'reposo' });
-      return;
+      videoLoops = valid[0].loop !== false && isIdle;
+      startedVideo = playVideoEntry(valid[0], { loop: videoLoops, isIdle });
     }
   } else if (entry && resolveClipUrl(entry)) {
-    playVideoEntry(entry, { loop: Boolean(entry.loop), isIdle: false });
-    return;
+    videoLoops = Boolean(entry.loop);
+    startedVideo = playVideoEntry(entry, { loop: videoLoops, isIdle });
+  } else if (!isIdle && clips.hablando && resolveClipUrl(clips.hablando)) {
+    videoLoops = Boolean(clips.hablando.loop);
+    startedVideo = playVideoEntry(clips.hablando, { loop: videoLoops, isIdle: false });
   }
 
-  // Fallback a clip genérico 'hablando' si existe
-  if (clipKey !== 'hablando' && clips.hablando && resolveClipUrl(clips.hablando)) {
-    playVideoEntry(clips.hablando, { loop: false, isIdle: false });
-    return;
-  }
-
-  if (speechText && !isMuted && voiceController) {
-    triggerPoseOrPlaceholderAnimation(clipKey, { holdDurationMs: 14000 });
+  // Si los clips son de video sin audio propio (Veo silencioso) o estamos en modo poses,
+  // sincronizamos la voz hablada (TTS) y volvemos a 'reposo' al terminar.
+  if (speechText && !isMuted && !videoClipsHaveAudio() && voiceController) {
+    if (!startedVideo) {
+      triggerPoseOrPlaceholderAnimation(clipKey, { holdDurationMs: 14000 });
+    }
     voiceController.speak(speechText, {
       onEnd: () => {
-        setAvatarVisualState('idle');
-        crossfadePose('reposo');
+        playAvatarClip('reposo');
       }
     });
     return;
   }
+
+  if (startedVideo) {
+    // Si estamos en silencio y el clip 'hablando' es en bucle, volver suavemente a 'reposo' tras 5.5 s
+    if (!isIdle && videoLoops) {
+      speakFallbackTimer = setTimeout(() => {
+        if (!voiceController?.isSpeaking()) {
+          playAvatarClip('reposo');
+        }
+      }, 5500);
+    }
+    return;
+  }
+
   triggerPoseOrPlaceholderAnimation(clipKey, { holdDurationMs: 2800 });
 }
 
@@ -678,7 +716,7 @@ function syncMuteButtons() {
     btn.setAttribute('aria-pressed', String(!isMuted));
   });
   const activeVideo = activeLayerIndex === 0 ? dom.video0 : dom.video1;
-  if (activeVideo) activeVideo.muted = isMuted;
+  if (activeVideo) activeVideo.muted = videoClipsHaveAudio() ? isMuted : true;
 }
 
 function toggleMute() {
@@ -686,9 +724,8 @@ function toggleMute() {
   syncMuteButtons();
   if (isMuted) {
     voiceController?.stopSpeaking();
-    setAvatarVisualState('idle');
-    crossfadePose('reposo');
-  } else if (!hasRealVideoClips) {
+    playAvatarClip('reposo');
+  } else if (!videoClipsHaveAudio()) {
     showToast('Voz activada: Sofía responderá en voz alta', 'success');
   }
 }
@@ -927,7 +964,7 @@ export async function initAvatar() {
   isInitialized = true;
 
   try {
-    const res = await fetch('avatar/manifest.json?v=1.1', { cache: 'no-cache' });
+    const res = await fetch('avatar/manifest.json?v=1.2', { cache: 'no-cache' });
     if (res.ok) {
       const loaded = await res.json();
       if (loaded && typeof loaded === 'object') {
@@ -944,10 +981,13 @@ export async function initAvatar() {
   voiceController = createVoiceController({
     getVoiceApiUrl,
     isMuted: () => isMuted,
-    hasRealVideoClips: () => hasRealVideoClips,
+    hasRealVideoClips: () => videoClipsHaveAudio(),
     onStateChange: (st) => {
       setAvatarVisualState(st);
-      if (st === 'idle') crossfadePose('reposo');
+      if (st === 'idle') {
+        if (hasRealVideoClips) scheduleIdleLoop(0);
+        else crossfadePose('reposo');
+      }
     },
     onVoiceButtonSync: syncVoiceButtons,
     onBannerListening: showVoiceListeningBanner,
