@@ -37,25 +37,28 @@ const FALLBACK_MANIFEST = {
 };
 
 const STORAGE_KEYS = {
-  minimized: 'mas_avatar_minimized_v1',
-  bubbleDismissed: 'mas_avatar_bubble_seen_v1',
+  minimized: 'mas_avatar_minimized_v2',
+  bubbleDismissed: 'mas_avatar_bubble_seen_v2',
   scale: 'mas_avatar_scale_v1'
 };
 
 let manifest = FALLBACK_MANIFEST;
 let isInitialized = false;
 let isDrawerOpen = false;
-let isMinimized = false;
-let isMuted = true;
+let isMinimized = true; // Siempre inicia recogida para no tapar productos del catálogo
+let isMuted = false; // Voz lista al interactuar (nunca suena en carga automática sin toque)
 let scaleLevel = 1; // 0 = compacto, 1 = normal, 2 = grande (desktop)
 let activeLayerIndex = 0;
 let activePoseLayerIndex = 0;
 let idleTimer = null;
 let speakFallbackTimer = null;
 let bubbleTimer = null;
+let scrollHideTimer = null;
+let lastScrollY = 0;
 let voiceController = null;
 let hasRealVideoClips = false;
 let hasCutoutPoses = false;
+const speechHistory = [];
 
 // Referencias DOM
 const dom = {};
@@ -138,12 +141,15 @@ function setAvatarVisualState(visualState) {
   if (dom.drawerOrb) {
     dom.drawerOrb.dataset.state = visualState;
   }
+  if (dom.drawerHero) {
+    dom.drawerHero.dataset.state = visualState;
+  }
   if (dom.statusLabel) {
     const mode = state.currentUser?.type === 'Mayorista' ? 'Mayorista' : 'Visitante';
     const activity = visualState === 'listening'
       ? 'Escuchando...'
       : visualState === 'speaking'
-        ? 'Respondiendo...'
+        ? 'Hablando...'
         : `En línea · ${mode}`;
     dom.statusLabel.textContent = activity;
   }
@@ -240,6 +246,12 @@ function crossfadePose(poseKey) {
   const url = resolvePoseUrl(poseKey);
   if (!url) return;
 
+  // Sincronizar también el escenario integrado dentro del panel móvil
+  if (dom.drawerPose && dom.drawerPose.dataset.poseUrl !== url) {
+    dom.drawerPose.dataset.poseUrl = url;
+    dom.drawerPose.src = url;
+  }
+
   const currentImg = activePoseLayerIndex === 0 ? dom.pose0 : dom.pose1;
   const nextIndex = activePoseLayerIndex === 0 ? 1 : 0;
   const nextImg = nextIndex === 0 ? dom.pose0 : dom.pose1;
@@ -315,6 +327,9 @@ export function playAvatarClip(clipKey, { speechText = '' } = {}) {
   if (speechText && !isMuted && !videoClipsHaveAudio() && voiceController) {
     if (!startedVideo) {
       triggerPoseOrPlaceholderAnimation(clipKey, { holdDurationMs: 14000 });
+    } else if (hasCutoutPoses) {
+      // Mantener sincronizada la pose dentro del panel móvil aunque desktop use video WebM
+      crossfadePose(clipKey);
     }
     voiceController.speak(speechText, {
       onEnd: () => {
@@ -350,16 +365,17 @@ function buildAvatarMarkup() {
 
   const root = document.createElement('div');
   root.id = 'mas-avatar-root';
-  root.className = 'mas-avatar-root';
+  root.className = 'mas-avatar-root is-minimized';
   root.innerHTML = `
-    <!-- Burbuja de saludo inicial -->
+    <!-- Micro-invitación sutil (una sola vez, sin tapar productos) -->
     <div id="mas-avatar-bubble" class="mas-avatar-bubble" role="status" aria-live="polite">
-      <button type="button" class="mas-avatar-bubble-close" data-avatar-action="dismiss-bubble" aria-label="Cerrar saludo">&times;</button>
-      <div class="mas-avatar-bubble-text">${greeting}</div>
-      <button type="button" class="mas-avatar-bubble-cta" data-avatar-action="open-chat">Preguntarle a ${name} →</button>
+      <button type="button" class="mas-avatar-bubble-cta" data-avatar-action="open-chat">
+        <span class="mas-avatar-bubble-spark">✨</span> ¿Buscas algo? Pregúntame
+      </button>
+      <button type="button" class="mas-avatar-bubble-close" data-avatar-action="dismiss-bubble" aria-label="Cerrar aviso">&times;</button>
     </div>
 
-    <!-- Escenario flotante del avatar -->
+    <!-- Escenario flotante de cuerpo completo (solo desktop junto al chat abierto) -->
     <div id="mas-avatar-stage" class="mas-avatar-stage${hasCutoutPoses ? ' has-cutout' : ''}" data-state="idle">
       <button type="button" class="mas-avatar-hitarea" data-avatar-action="open-chat" aria-label="Abrir asistente virtual ${name}">
         <div class="mas-avatar-media-frame">
@@ -417,38 +433,44 @@ function buildAvatarMarkup() {
         </div>
       </button>
 
-      <!-- Barra de controles flotantes estilo waoo.pe -->
+      <!-- Barra de controles flotantes solo en desktop con el chat abierto -->
       <div class="mas-avatar-toolbar" role="toolbar" aria-label="Controles del avatar">
         <button type="button" class="mas-avatar-ctrl" data-avatar-action="voice" data-role="voice-btn" title="Preguntar por voz a ${name}" aria-label="Preguntar por voz">🎤</button>
-        <button type="button" class="mas-avatar-ctrl" data-avatar-action="open-chat" title="Escribirle a ${name}" aria-label="Abrir chat">💬</button>
-        <button type="button" class="mas-avatar-ctrl" data-avatar-action="toggle-mute" data-role="mute-btn" title="Activar o silenciar voz" aria-label="Silenciar audio">🔇</button>
+        <button type="button" class="mas-avatar-ctrl" data-avatar-action="toggle-mute" data-role="mute-btn" title="Activar o silenciar voz" aria-label="Silenciar audio">🔊</button>
         <button type="button" class="mas-avatar-ctrl mas-avatar-ctrl-desktop" data-avatar-action="resize-down" title="Reducir tamaño" aria-label="Reducir tamaño">－</button>
         <button type="button" class="mas-avatar-ctrl mas-avatar-ctrl-desktop" data-avatar-action="resize-up" title="Aumentar tamaño" aria-label="Aumentar tamaño">＋</button>
-        <button type="button" class="mas-avatar-ctrl" data-avatar-action="minimize" title="Minimizar a orbe" aria-label="Minimizar avatar">⦿</button>
       </div>
     </div>
 
-    <!-- Orbe compacto (estado minimizado) -->
-    <button type="button" id="mas-avatar-orb" class="mas-avatar-orb" data-avatar-action="restore" aria-label="Mostrar asistente ${name}" title="Abrir asistente ${name}">
-      <span class="mas-avatar-orb-ring"></span>
+    <!-- Botón recogido y discreto (estado por defecto, nunca tapa productos) -->
+    <button type="button" id="mas-avatar-orb" class="mas-avatar-orb" data-avatar-action="restore" aria-label="Preguntarle a ${name}" title="Preguntarle a ${name}">
       <span class="mas-avatar-orb-core">${headshot ? `<img class="mas-avatar-orb-photo" src="${escapeHtml(headshot)}" alt="${name}">` : '✨'}</span>
+      <span class="mas-avatar-orb-dot" aria-hidden="true"></span>
       <span class="mas-avatar-orb-label">${name}</span>
     </button>
 
-    <!-- Backdrop y Drawer de Chat -->
+    <!-- Backdrop y Drawer Interactivo -->
     <div id="mas-avatar-backdrop" class="mas-avatar-backdrop" data-avatar-action="close-chat"></div>
     <aside id="mas-avatar-drawer" class="mas-avatar-drawer" role="dialog" aria-modal="true" aria-label="Chat con ${brandTitle}">
-      <header class="mas-drawer-header">
+      <header id="mas-drawer-hero" class="mas-drawer-header" data-state="idle">
         <div class="mas-drawer-identity">
-          <div id="mas-drawer-orb" class="mas-drawer-orb" data-state="idle" aria-hidden="true">${headshot ? `<img class="mas-drawer-orb-photo" src="${escapeHtml(headshot)}" alt="">` : '✨'}</div>
-          <div>
+          <div id="mas-drawer-orb" class="mas-drawer-orb" data-state="idle" aria-hidden="true">
+            ${poster
+              ? `<img id="mas-drawer-pose" class="mas-drawer-pose-img" src="${escapeHtml(poster)}" data-pose-url="${escapeHtml(poster)}" alt="${name}">`
+              : (headshot ? `<img class="mas-drawer-orb-photo" src="${escapeHtml(headshot)}" alt="">` : '✨')}
+          </div>
+          <div class="mas-drawer-meta">
             <h3 class="mas-drawer-title">${brandTitle}</h3>
-            <p id="mas-drawer-status" class="mas-drawer-status">En línea</p>
+            <div class="mas-drawer-status-row">
+              <span class="mas-drawer-live-dot" aria-hidden="true"></span>
+              <p id="mas-drawer-status" class="mas-drawer-status">En línea</p>
+              <span class="mas-drawer-wave" aria-hidden="true"><i></i><i></i><i></i></span>
+            </div>
           </div>
         </div>
         <div class="mas-drawer-header-actions">
-          <button type="button" class="mas-drawer-icon-btn" data-avatar-action="toggle-mute" data-role="drawer-mute-btn" title="Sonido" aria-label="Alternar sonido">🔇</button>
-          <button type="button" class="mas-drawer-icon-btn" data-avatar-action="close-chat" title="Cerrar" aria-label="Cerrar chat">&times;</button>
+          <button type="button" class="mas-drawer-voice-pill" data-avatar-action="toggle-mute" data-role="drawer-mute-btn" title="Activar o silenciar voz" aria-label="Alternar sonido">🔊 Voz</button>
+          <button type="button" class="mas-drawer-icon-btn" data-avatar-action="close-chat" title="Recoger asistente" aria-label="Cerrar chat">&times;</button>
         </div>
       </header>
 
@@ -469,7 +491,7 @@ function buildAvatarMarkup() {
           type="text"
           id="mas-drawer-input"
           class="mas-drawer-input"
-          placeholder="Escribe o toca 🎤 para preguntar..."
+          placeholder="Escribe o toca 🎤 para hablar..."
           autocomplete="off"
           maxlength="160"
         >
@@ -491,6 +513,8 @@ function buildAvatarMarkup() {
   dom.pose1 = root.querySelector('.mas-avatar-pose-1');
   dom.backdrop = root.querySelector('#mas-avatar-backdrop');
   dom.drawer = root.querySelector('#mas-avatar-drawer');
+  dom.drawerHero = root.querySelector('#mas-drawer-hero');
+  dom.drawerPose = root.querySelector('#mas-drawer-pose');
   dom.drawerOrb = root.querySelector('#mas-drawer-orb');
   dom.statusLabel = root.querySelector('#mas-drawer-status');
   dom.messages = root.querySelector('#mas-drawer-messages');
@@ -587,12 +611,18 @@ function appendAssistantResponse(res) {
     actionsHtml = `<div class="mas-chat-actions">${btns}</div>`;
   }
 
+  const speechIdx = speechHistory.length;
+  speechHistory.push(String(res.text || ''));
+
   wrapper.innerHTML = `
     <div class="mas-msg-bubble">
       <div class="mas-msg-text">${formatSafeRichText(res.text)}</div>
       ${productsHtml}
       ${categoriesHtml}
       ${actionsHtml}
+      <div class="mas-msg-footer">
+        <button type="button" class="mas-msg-speak-btn" data-chat-action="speak-message" data-value="${speechIdx}" aria-label="Escuchar mensaje">🔊 Escuchar</button>
+      </div>
     </div>
   `;
 
@@ -692,8 +722,25 @@ function executeChatAction(actionType, value, sourceButton) {
       break;
 
     case 'quick_query':
+      voiceController?.unlockAudio({ primeSpeech: false });
       handleUserQuery(value);
       break;
+
+    case 'start_voice':
+      startVoiceInput();
+      break;
+
+    case 'speak-message': {
+      const textToRead = speechHistory[Number(value)] || '';
+      if (!textToRead) break;
+      if (isMuted) {
+        isMuted = false;
+        syncMuteButtons();
+      }
+      voiceController?.unlockAudio({ primeSpeech: false });
+      playAvatarClip('hablando', { speechText: textToRead });
+      break;
+    }
 
     case 'whatsapp': {
       const msg = value || 'Hola, vengo del catálogo virtual de Más Accesorios.';
@@ -711,8 +758,13 @@ function executeChatAction(actionType, value, sourceButton) {
 
 function syncMuteButtons() {
   const icon = isMuted ? '🔇' : '🔊';
-  dom.root?.querySelectorAll('[data-role="mute-btn"], [data-role="drawer-mute-btn"]').forEach(btn => {
+  dom.root?.querySelectorAll('[data-role="mute-btn"]').forEach(btn => {
     btn.textContent = icon;
+    btn.setAttribute('aria-pressed', String(!isMuted));
+  });
+  dom.root?.querySelectorAll('[data-role="drawer-mute-btn"]').forEach(btn => {
+    btn.textContent = isMuted ? '🔇 Silencio' : '🔊 Voz';
+    btn.classList.toggle('is-muted', isMuted);
     btn.setAttribute('aria-pressed', String(!isMuted));
   });
   const activeVideo = activeLayerIndex === 0 ? dom.video0 : dom.video1;
@@ -725,8 +777,17 @@ function toggleMute() {
   if (isMuted) {
     voiceController?.stopSpeaking();
     playAvatarClip('reposo');
-  } else if (!videoClipsHaveAudio()) {
-    showToast('Voz activada: Sofía responderá en voz alta', 'success');
+  } else {
+    // Desbloquear audio síncronamente dentro del toque del usuario (clave en iPhone)
+    voiceController?.unlockAudio({ primeSpeech: false });
+    if (!videoClipsHaveAudio()) {
+      const lastText = speechHistory.length > 0 ? speechHistory[speechHistory.length - 1] : '';
+      if (isDrawerOpen && lastText) {
+        playAvatarClip('hablando', { speechText: lastText });
+      } else {
+        voiceController?.speak('Voz activada');
+      }
+    }
   }
 }
 
@@ -760,26 +821,34 @@ function dismissBubble(persist = true) {
 }
 
 function showInitialBubble() {
-  if (isMinimized || isDrawerOpen) return;
+  if (isDrawerOpen) return;
   try {
     if (sessionStorage.getItem(STORAGE_KEYS.bubbleDismissed) === '1') return;
   } catch (_) { /* ignore */ }
 
   if (!dom.bubble) return;
-  dom.bubble.style.display = 'block';
+  dom.bubble.style.display = 'flex';
   void dom.bubble.offsetWidth;
   dom.bubble.classList.add('is-visible');
 
   bubbleTimer = setTimeout(() => {
     dismissBubble(true);
-  }, 9500);
+  }, 4800);
 }
 
 export function openDrawer({ silentGreeting = false } = {}) {
   if (!dom.drawer || !dom.backdrop) return;
   dismissBubble(true);
   isDrawerOpen = true;
+  dom.root.classList.remove('is-scrolling');
   dom.root.classList.add('is-drawer-open');
+  document.body.classList.remove('is-catalog-scrolling');
+  document.body.classList.add('mas-avatar-drawer-open');
+
+  // En desktop mostrar a Sofía junto al chat; en móvil vive integrada en la cabecera del panel
+  if (window.innerWidth >= 768) {
+    applyMinimizedState(false, false);
+  }
 
   // Forzar reflow antes de animar visibilidad
   dom.backdrop.style.display = 'block';
@@ -791,15 +860,25 @@ export function openDrawer({ silentGreeting = false } = {}) {
   setAvatarVisualState('idle');
 
   if (dom.messages && dom.messages.children.length === 0) {
+    const greetingText = manifest.greeting || FALLBACK_MANIFEST.greeting;
     appendAssistantResponse({
-      text: manifest.greeting || FALLBACK_MANIFEST.greeting,
+      text: greetingText,
       products: [],
       categories: [],
-      actions: []
+      actions: [
+        { type: 'start_voice', label: '🎤 Hablar con Sofía' },
+        { type: 'quick_query', label: '🔥 Ver ofertas', value: 'ver ofertas' },
+        { type: 'quick_query', label: '💰 Precios mayoristas', value: 'precios mayoristas' },
+        { type: 'quick_query', label: '📦 Categorías', value: 'que categorias tienen' }
+      ]
     });
     if (!silentGreeting) {
-      playAvatarClip('saludo', { speechText: manifest.greeting || FALLBACK_MANIFEST.greeting });
+      voiceController?.unlockAudio({ primeSpeech: false });
+      playAvatarClip('saludo', { speechText: greetingText });
     }
+  } else if (!silentGreeting) {
+    voiceController?.unlockAudio({ primeSpeech: true });
+    playAvatarClip('reposo');
   }
 
   setTimeout(() => {
@@ -811,11 +890,15 @@ export function closeDrawer() {
   if (!dom.drawer || !dom.backdrop) return;
   isDrawerOpen = false;
   dom.root?.classList.remove('is-drawer-open');
+  document.body.classList.remove('mas-avatar-drawer-open');
   dom.backdrop.classList.remove('is-open');
   dom.drawer.classList.remove('is-open');
   voiceController?.stopListening({ cancelUpload: true });
   voiceController?.stopSpeaking();
   clearVoiceBanner();
+
+  // Al cerrar el chat, recoger siempre el avatar para dejar el catálogo 100% libre
+  applyMinimizedState(true, false);
 
   setTimeout(() => {
     if (!isDrawerOpen) {
@@ -882,7 +965,10 @@ function bindEvents() {
     if (quickBtn) {
       const idx = Number(quickBtn.dataset.quickIdx);
       const item = manifest.quickReplies?.[idx];
-      if (item?.query) handleUserQuery(item.query);
+      if (item?.query) {
+        voiceController?.unlockAudio({ primeSpeech: false });
+        handleUserQuery(item.query);
+      }
       return;
     }
 
@@ -901,12 +987,7 @@ function bindEvents() {
     else if (action === 'dismiss-bubble') dismissBubble(true);
     else if (action === 'minimize') applyMinimizedState(true, true);
     else if (action === 'restore') {
-      applyMinimizedState(false, true);
-      if (window.innerWidth < 768) {
-        openDrawer();
-      } else {
-        playAvatarClip('saludo', { speechText: manifest.greeting || FALLBACK_MANIFEST.greeting });
-      }
+      openDrawer();
     }
     else if (action === 'toggle-mute') toggleMute();
     else if (action === 'voice') startVoiceInput();
@@ -925,6 +1006,7 @@ function bindEvents() {
     const val = dom.input.value.trim();
     if (!val) return;
     dom.input.value = '';
+    voiceController?.unlockAudio({ primeSpeech: false });
     handleUserQuery(val);
   });
 
@@ -933,6 +1015,32 @@ function bindEvents() {
       closeDrawer();
     }
   });
+
+  // Auto-replegar los botones flotantes al hacer scroll para no tapar fotos ni botones "+"
+  window.addEventListener('scroll', () => {
+    if (isDrawerOpen || !dom.root) return;
+    const currentY = window.scrollY || window.pageYOffset || 0;
+    const scrollingDown = currentY > lastScrollY + 4;
+    lastScrollY = currentY;
+
+    if (currentY > 24) {
+      dismissBubble(false);
+    }
+
+    if (scrollingDown && currentY > 40) {
+      dom.root.classList.add('is-scrolling');
+      document.body.classList.add('is-catalog-scrolling');
+    } else if (currentY <= 30) {
+      dom.root.classList.remove('is-scrolling');
+      document.body.classList.remove('is-catalog-scrolling');
+    }
+
+    clearTimeout(scrollHideTimer);
+    scrollHideTimer = setTimeout(() => {
+      dom.root?.classList.remove('is-scrolling');
+      document.body.classList.remove('is-catalog-scrolling');
+    }, 750);
+  }, { passive: true });
 }
 
 // ---- CICLO DE VIDA PÚBLICO ----
@@ -1024,29 +1132,21 @@ export async function initAvatar() {
   renderQuickReplies();
   bindEvents();
 
-  // Restaurar preferencias de sesión; en móvil iniciar compacto si el usuario ya lo minimizó
+  // Iniciar siempre recogida para mantener el catálogo 100% limpio
   try {
-    const savedMin = sessionStorage.getItem(STORAGE_KEYS.minimized);
     const savedScale = sessionStorage.getItem(STORAGE_KEYS.scale);
     if (savedScale !== null) scaleLevel = Math.min(2, Math.max(0, Number(savedScale) || 1));
-    applyScaleState();
-    if (savedMin === '1') {
-      applyMinimizedState(true, false);
-    } else {
-      applyMinimizedState(false, false);
-    }
-  } catch (_) {
-    applyScaleState();
-  }
+  } catch (_) { /* ignore */ }
+  applyScaleState();
+  applyMinimizedState(true, false);
 
   syncMuteButtons();
   notifyAvatarScreenChange(state.currentScreen);
 
-  // Saludo suave tras cargar pantalla principal
+  // Micro-invitación sutil una sola vez por sesión (sin reproducir audio ni desplegar cuerpo completo)
   setTimeout(() => {
-    if (!dom.root.classList.contains('is-hidden') && !dom.root.classList.contains('is-screen-compact')) {
+    if (!isDrawerOpen && !dom.root.classList.contains('is-hidden') && !dom.root.classList.contains('is-screen-compact') && (window.scrollY || 0) < 60) {
       showInitialBubble();
-      playAvatarClip('saludo', { speechText: manifest.greeting || FALLBACK_MANIFEST.greeting });
     }
-  }, 1600);
+  }, 2400);
 }

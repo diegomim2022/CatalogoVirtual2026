@@ -3353,23 +3353,54 @@ body {
    ============================ */
 .global-wa-btn {
     position: fixed;
-    bottom: calc(var(--nav-height) + 16px);
-    right: 16px;
-    width: 56px;
-    height: 56px;
+    bottom: calc(var(--nav-height) + 12px);
+    right: 12px;
+    width: 46px;
+    height: 46px;
     background: #25D366;
     border-radius: 50%;
     display: flex;
     align-items: center;
     justify-content: center;
-    box-shadow: 0 4px 15px rgba(37, 211, 102, 0.4);
+    box-shadow: 0 4px 14px rgba(37, 211, 102, 0.36);
     z-index: 100;
-    transition: all var(--transition-fast);
-    animation: pulse-wa 2s infinite;
+    transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+}
+
+.global-wa-btn svg {
+    width: 26px;
+    height: 26px;
+}
+
+@media (min-width: 768px) {
+    .global-wa-btn {
+        bottom: calc(var(--nav-height) + 16px);
+        right: 20px;
+        width: 52px;
+        height: 52px;
+    }
+
+    .global-wa-btn svg {
+        width: 30px;
+        height: 30px;
+    }
+}
+
+/* Replegar suavemente mientras el usuario recorre productos */
+body.is-catalog-scrolling .global-wa-btn {
+    transform: translateX(30px) scale(0.84);
+    opacity: 0.32;
+}
+
+/* Ocultar mientras el panel interactivo de Sofía está abierto */
+body.mas-avatar-drawer-open .global-wa-btn {
+    opacity: 0;
+    pointer-events: none;
+    transform: scale(0.75);
 }
 
 .global-wa-btn:hover {
-    transform: scale(1.1);
+    transform: scale(1.08);
 }
 
 @keyframes pulse-wa {

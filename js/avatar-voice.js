@@ -11,6 +11,14 @@ const MAX_TTS_CACHE = 30;
 const SILENCE_THRESHOLD_RMS = 0.018;
 const SILENCE_HOLD_MS = 1400;
 const MAX_RECORD_MS = 14000;
+const SILENT_WAV_DATA_URI = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+function detectAppleBrowser() {
+  const ua = navigator.userAgent || '';
+  const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isSafari = ua.includes('Safari') && !ua.includes('Chrome') && !ua.includes('Chromium') && !ua.includes('Android');
+  return isIOS || isSafari;
+}
 
 export function prepareTextForSpeech(rawText) {
   if (!rawText) return '';
@@ -66,10 +74,10 @@ function scoreSpanishVoice(voice) {
   let score = 10;
 
   // Priorizar voces neuronales / online (Edge Natural, Google, Apple Siri/Enhanced)
-  if (/natural|neural|online|wavenet|enhanced|premium/.test(name)) score += 60;
+  if (/natural|neural|online|wavenet|enhanced|premium|siri/.test(name)) score += 60;
   if (/google español|google spanish/.test(name)) score += 45;
-  if (/salome|dalia|paulina|monica|paloma|sofia|sabina|helena|elena|carmen|laura/.test(name)) score += 25;
-  if (/male|jorge|pablo|diego|raul|alvaro|gonzalo|emilio|carlos/.test(name)) score -= 25;
+  if (/salome|dalia|paulina|monica|mónica|marisol|jimena|isabela|angelica|angélica|francisca|luciana|paloma|sofia|sofía|sabina|helena|elena|carmen|laura/.test(name)) score += 25;
+  if (/male|jorge|pablo|diego|raul|raúl|alvaro|álvaro|gonzalo|emilio|carlos|juan|eddy|reed|rocko|sandy|grandpa/.test(name)) score -= 25;
 
   // Preferir español colombiano / latinoamericano
   if (lang === 'es-co') score += 30;
@@ -120,12 +128,16 @@ export function createVoiceController(hooks) {
   } = hooks;
 
   // Estado TTS
+  const isApple = detectAppleBrowser();
   let cachedVoices = [];
   let activeUtterance = null;
   let speechDelayTimer = null;
+  let speechWatchdogTimer = null;
   let speechCancelled = false;
   let activeAudioEl = null;
   let ttsAbortController = null;
+  let audioUnlocked = false;
+  let workerTtsAvailable = null; // null = desconocido, true = activo, false = sin proveedor TTS
   const ttsBlobCache = new Map();
 
   // Estado STT
@@ -140,6 +152,21 @@ export function createVoiceController(hooks) {
   let maxRecordTimer = null;
   let recorderAbort = false;
 
+  // Detectar en segundo plano si el Worker tiene proveedor TTS activo para no perder el gesto síncrono en iOS
+  const initialApiUrl = getVoiceApiUrl();
+  if (initialApiUrl) {
+    fetch(`${initialApiUrl}/health`, { method: 'GET' })
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (data && typeof data.tts === 'string') {
+          workerTtsAvailable = data.tts !== 'none' && data.tts !== '';
+        }
+      })
+      .catch(() => { /* mantener null */ });
+  } else {
+    workerTtsAvailable = false;
+  }
+
   // Precargar voces del navegador
   if ('speechSynthesis' in window) {
     const refreshVoices = () => {
@@ -147,6 +174,60 @@ export function createVoiceController(hooks) {
     };
     refreshVoices();
     window.speechSynthesis.addEventListener?.('voiceschanged', refreshVoices);
+  }
+
+  /**
+   * Desbloquea el motor de audio y speechSynthesis de forma SÍNCRONA dentro de un gesto de usuario.
+   * Imprescindible en iOS Safari / iPhone para permitir reproducción de voz tras operaciones async (ej. STT).
+   */
+  function unlockAudio({ primeSpeech = true } = {}) {
+    if (!activeAudioEl) {
+      activeAudioEl = new Audio();
+      activeAudioEl.preload = 'auto';
+      activeAudioEl.setAttribute('playsinline', '');
+    }
+
+    if (!audioUnlocked) {
+      audioUnlocked = true;
+      try {
+        activeAudioEl.src = SILENT_WAV_DATA_URI;
+        activeAudioEl.muted = true;
+        const playPromise = activeAudioEl.play();
+        if (playPromise && typeof playPromise.then === 'function') {
+          playPromise
+            .then(() => {
+              activeAudioEl.pause();
+              activeAudioEl.currentTime = 0;
+              activeAudioEl.muted = false;
+            })
+            .catch(() => {
+              activeAudioEl.muted = false;
+            });
+        } else {
+          activeAudioEl.muted = false;
+        }
+      } catch (_) {
+        activeAudioEl.muted = false;
+      }
+    }
+
+    if ('speechSynthesis' in window) {
+      try {
+        if (cachedVoices.length === 0) {
+          cachedVoices = window.speechSynthesis.getVoices?.() || [];
+        }
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        }
+        if (primeSpeech && isApple && !window.speechSynthesis.speaking) {
+          const primer = new SpeechSynthesisUtterance(' ');
+          primer.volume = 0;
+          primer.rate = 10;
+          primer.lang = 'es-CO';
+          window.speechSynthesis.speak(primer);
+        }
+      } catch (_) { /* ignore */ }
+    }
   }
 
   function isSpeaking() {
@@ -158,6 +239,8 @@ export function createVoiceController(hooks) {
   function stopSpeaking() {
     speechCancelled = true;
     clearTimeout(speechDelayTimer);
+    clearTimeout(speechWatchdogTimer);
+    speechWatchdogTimer = null;
     activeUtterance = null;
 
     if (ttsAbortController) {
@@ -179,7 +262,9 @@ export function createVoiceController(hooks) {
     if (!activeAudioEl) {
       activeAudioEl = new Audio();
       activeAudioEl.preload = 'auto';
+      activeAudioEl.setAttribute('playsinline', '');
     }
+    activeAudioEl.muted = false;
     activeAudioEl.pause();
     activeAudioEl.src = objectUrl;
     activeAudioEl.onended = () => onEnd?.();
@@ -188,58 +273,103 @@ export function createVoiceController(hooks) {
   }
 
   function speakWithSmoothBrowserTts(cleanText, { onEnd }) {
-    if (!('speechSynthesis' in window)) return false;
+    if (!('speechSynthesis' in window)) {
+      onEnd?.();
+      return false;
+    }
 
-    const chunks = splitIntoSpeechChunks(cleanText, 190);
-    if (chunks.length === 0) return false;
+    const chunks = splitIntoSpeechChunks(cleanText, isApple ? 160 : 190);
+    if (chunks.length === 0) {
+      onEnd?.();
+      return false;
+    }
 
     speechCancelled = false;
     const voices = cachedVoices.length > 0 ? cachedVoices : (window.speechSynthesis.getVoices?.() || []);
+    if (voices.length > 0) cachedVoices = voices;
     const selectedVoice = pickBestSpanishVoice(voices);
 
     const speakChunkAt = (index) => {
+      clearTimeout(speechWatchdogTimer);
+      speechWatchdogTimer = null;
+
       if (speechCancelled || index >= chunks.length) {
         activeUtterance = null;
         if (!speechCancelled) onEnd?.();
         return;
       }
 
-      const utter = new SpeechSynthesisUtterance(chunks[index]);
-      activeUtterance = utter; // Evita que el GC de Chrome corte la voz a mitad de frase
+      const chunkText = chunks[index];
+      const utter = new SpeechSynthesisUtterance(chunkText);
+      activeUtterance = utter; // Evita que el GC de Chrome/Safari corte la voz a mitad de frase
       utter.lang = selectedVoice?.lang || 'es-CO';
-      utter.rate = 0.98;
-      utter.pitch = 1.0; // Pitch 1.0 evita distorsión metálica y cortes en Windows SAPI
+      utter.rate = isApple ? 1.0 : 0.98;
+      utter.pitch = 1.0; // Pitch 1.0 evita distorsión metálica y cortes en Windows SAPI / iOS
       utter.volume = 1.0;
       if (selectedVoice) utter.voice = selectedVoice;
 
-      utter.onend = () => {
+      let finished = false;
+      const finishChunk = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(speechWatchdogTimer);
+        speechWatchdogTimer = null;
         if (speechCancelled) return;
         speakChunkAt(index + 1);
       };
+
+      utter.onend = finishChunk;
       utter.onerror = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(speechWatchdogTimer);
+        speechWatchdogTimer = null;
         activeUtterance = null;
         if (!speechCancelled) onEnd?.();
       };
 
+      // Watchdog para iOS Safari (a veces omite disparar onend en chunks)
+      const estimatedMs = Math.max(3500, Math.min(18000, chunkText.length * 95 + 2200));
+      speechWatchdogTimer = setTimeout(() => {
+        if (!finished && !speechCancelled && !window.speechSynthesis.speaking) {
+          finishChunk();
+        }
+      }, estimatedMs);
+
       try {
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        }
         window.speechSynthesis.speak(utter);
       } catch (_) {
+        finished = true;
+        clearTimeout(speechWatchdogTimer);
         activeUtterance = null;
         onEnd?.();
       }
     };
 
-    // Pausa breve de 75ms tras cancel() para evitar el tartamudeo nativo de Chromium/Windows
-    try { window.speechSynthesis.cancel(); } catch (_) { /* ignore */ }
-    clearTimeout(speechDelayTimer);
-    speechDelayTimer = setTimeout(() => {
-      if (!speechCancelled) speakChunkAt(0);
-    }, 75);
+    // En iOS/Safari, hablar SÍNCRONAMENTE para preservar el token de gesto del usuario.
+    // En Chromium/Windows, mantener pausa de 75ms tras cancel() para evitar el tartamudeo nativo.
+    if (isApple) {
+      try {
+        if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+          window.speechSynthesis.cancel();
+        }
+      } catch (_) { /* ignore */ }
+      speakChunkAt(0);
+    } else {
+      try { window.speechSynthesis.cancel(); } catch (_) { /* ignore */ }
+      clearTimeout(speechDelayTimer);
+      speechDelayTimer = setTimeout(() => {
+        if (!speechCancelled) speakChunkAt(0);
+      }, 75);
+    }
 
     return true;
   }
 
-  async function speak(rawText, { onEnd } = {}) {
+  function speak(rawText, { onEnd } = {}) {
     if (isMuted() || hasRealVideoClips()) return false;
     const cleanText = prepareTextForSpeech(rawText);
     if (!cleanText) return false;
@@ -248,8 +378,14 @@ export function createVoiceController(hooks) {
     speechCancelled = false;
 
     const apiUrl = getVoiceApiUrl();
-    if (apiUrl) {
-      // 1. Revisar caché de audio neuronal en memoria
+    // Si el Worker no tiene TTS configurado (workerTtsAvailable !== true), usar TTS del navegador
+    // DE FORMA SÍNCRONA para que iOS Safari nunca pierda el gesto de usuario esperando un 503.
+    if (!apiUrl || workerTtsAvailable !== true) {
+      return speakWithSmoothBrowserTts(cleanText, { onEnd });
+    }
+
+    // Flujo asíncrono solo cuando el Worker confirmó un proveedor TTS neuronal activo
+    return (async () => {
       if (ttsBlobCache.has(cleanText)) {
         try {
           await playAudioUrl(ttsBlobCache.get(cleanText), { onEnd });
@@ -259,7 +395,6 @@ export function createVoiceController(hooks) {
         }
       }
 
-      // 2. Solicitar MP3 neuronal al Cloudflare Worker
       ttsAbortController = new AbortController();
       try {
         const res = await fetch(`${apiUrl}/tts`, {
@@ -269,7 +404,9 @@ export function createVoiceController(hooks) {
           signal: ttsAbortController.signal
         });
 
-        if (res.ok && !speechCancelled) {
+        if (res.status === 503) {
+          workerTtsAvailable = false;
+        } else if (res.ok && !speechCancelled) {
           const blob = await res.blob();
           const url = URL.createObjectURL(blob);
           if (ttsBlobCache.size >= MAX_TTS_CACHE) {
@@ -283,12 +420,11 @@ export function createVoiceController(hooks) {
         }
       } catch (err) {
         if (err?.name === 'AbortError' || speechCancelled) return false;
-        // Si el Worker no tiene TTS configurado (503) o falla, usar fallback fluido del navegador
       }
-    }
 
-    if (speechCancelled) return false;
-    return speakWithSmoothBrowserTts(cleanText, { onEnd });
+      if (speechCancelled) return false;
+      return speakWithSmoothBrowserTts(cleanText, { onEnd });
+    })();
   }
 
   // ---- STT UNIVERSAL CON MEDIARECORDER + DETECCIÓN DE SILENCIO ----
@@ -592,6 +728,7 @@ export function createVoiceController(hooks) {
     }
 
     stopSpeaking();
+    unlockAudio({ primeSpeech: true });
     onUnmuteForVoice?.();
 
     const apiUrl = getVoiceApiUrl();
@@ -638,6 +775,7 @@ export function createVoiceController(hooks) {
     speak,
     stopSpeaking,
     isSpeaking,
+    unlockAudio,
     startListening,
     stopListening,
     isListening: () => isListening || isStartingVoice

@@ -25,40 +25,41 @@
     display: none !important;
 }
 
-/* ---- BURBUJA DE SALUDO ---- */
+/* ---- MICRO-INVITACIÓN SUTIL (1 LÍNEA, SIN TAPAR PRODUCTOS) ---- */
 .mas-avatar-bubble {
     display: none;
     position: fixed;
-    right: 16px;
-    bottom: calc(var(--nav-height) + 306px);
-    width: min(260px, calc(100vw - 32px));
-    background: var(--bg-card);
-    color: var(--text-primary);
-    border: 1px solid var(--border);
-    border-radius: 18px 18px 4px 18px;
-    padding: 12px 28px 12px 14px;
-    box-shadow: 0 12px 30px rgba(15, 23, 42, 0.16);
-    pointer-events: auto;
+    right: 66px;
+    bottom: calc(var(--nav-height) + 73px);
+    max-width: calc(100vw - 82px);
+    background: rgba(15, 23, 42, 0.94);
+    color: #F8FAFC;
+    border: 1px solid rgba(96, 165, 250, 0.45);
+    border-radius: 999px;
+    padding: 4px 6px 4px 12px;
+    align-items: center;
+    gap: 4px;
+    box-shadow: 0 8px 22px rgba(15, 23, 42, 0.24);
+    backdrop-filter: blur(8px);
+    pointer-events: none;
     opacity: 0;
-    transform: translateY(10px) scale(0.96);
-    transition: opacity 0.24s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    transform: translateX(10px) scale(0.95);
+    transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
     z-index: calc(var(--av-z) + 2);
 }
 
 .mas-avatar-bubble.is-visible {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    pointer-events: auto;
+    transform: translateX(0) scale(1);
 }
 
 .mas-avatar-bubble-close {
-    position: absolute;
-    top: 6px;
-    right: 8px;
     width: 22px;
     height: 22px;
     border: none;
-    background: var(--border-light);
-    color: var(--text-secondary);
+    background: rgba(255, 255, 255, 0.12);
+    color: #CBD5E1;
     border-radius: 50%;
     font-size: 14px;
     line-height: 1;
@@ -66,38 +67,38 @@
     display: flex;
     align-items: center;
     justify-content: center;
-}
-
-.mas-avatar-bubble-text {
-    font-size: 12.5px;
-    line-height: 1.42;
-    color: var(--text-primary);
-    margin-bottom: 8px;
+    flex-shrink: 0;
 }
 
 .mas-avatar-bubble-cta {
     border: none;
-    background: linear-gradient(135deg, var(--av-accent), var(--av-accent-2));
-    color: #fff;
+    background: transparent;
+    color: #F8FAFC;
     font-family: inherit;
     font-size: 12px;
     font-weight: 600;
-    padding: 6px 12px;
-    border-radius: 999px;
+    padding: 4px 4px 4px 0;
     cursor: pointer;
-    transition: transform 0.15s ease, opacity 0.15s ease;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.mas-avatar-bubble-spark {
+    font-size: 13px;
 }
 
 .mas-avatar-bubble-cta:active {
-    transform: scale(0.97);
+    opacity: 0.8;
 }
 
-/* ---- ESCENARIO FLOTANTE DEL AVATAR ---- */
+/* ---- ESCENARIO FLOTANTE DEL AVATAR (SOLO DESKTOP JUNTO AL CHAT ABIERTO) ---- */
 .mas-avatar-stage {
+    display: none;
     position: fixed;
     right: 12px;
     bottom: calc(var(--nav-height) + 86px);
-    display: flex;
     flex-direction: column;
     align-items: center;
     gap: 6px;
@@ -357,15 +358,16 @@
     display: none;
 }
 
-/* ---- ORBE COMPACTO (MINIMIZADO) ---- */
+/* ---- BOTÓN RECOGIDO Y DISCRETO (ESTADO POR DEFECTO) ---- */
 .mas-avatar-orb {
     position: fixed;
-    right: 16px;
-    bottom: calc(var(--nav-height) + 84px);
+    right: 12px;
+    bottom: calc(var(--nav-height) + 68px);
+    width: 46px;
     height: 46px;
-    padding: 0 14px 0 8px;
-    border-radius: 999px;
-    border: 1.5px solid rgba(96, 165, 250, 0.55);
+    padding: 2px;
+    border-radius: 50%;
+    border: 2px solid rgba(59, 130, 246, 0.85);
     background: linear-gradient(135deg, #0F172A, #1E293B);
     color: #fff;
     font-family: inherit;
@@ -373,11 +375,12 @@
     font-weight: 700;
     display: none;
     align-items: center;
+    justify-content: center;
     gap: 7px;
-    box-shadow: 0 8px 22px rgba(15, 23, 42, 0.28);
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.26);
     cursor: pointer;
     pointer-events: auto;
-    transition: transform 0.18s ease;
+    transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
 }
 
 .mas-avatar-root.is-minimized .mas-avatar-orb,
@@ -385,40 +388,60 @@
     display: flex;
 }
 
-.mas-avatar-orb:hover {
-    transform: translateY(-2px);
+/* Ocultar el botón recogido mientras el panel de chat está abierto */
+.mas-avatar-root.is-drawer-open .mas-avatar-orb {
+    opacity: 0;
+    pointer-events: none;
+    transform: scale(0.75);
+}
+
+/* Auto-replegar discretamente hacia el borde derecho al hacer scroll viendo productos */
+.mas-avatar-root.is-scrolling .mas-avatar-orb {
+    transform: translateX(30px) scale(0.84);
+    opacity: 0.32;
+}
+
+.mas-avatar-orb:active {
+    transform: scale(0.93);
 }
 
 .mas-avatar-orb-core {
-    width: 32px;
-    height: 32px;
+    width: 100%;
+    height: 100%;
     border-radius: 50%;
     background: linear-gradient(135deg, var(--av-accent), var(--av-pink));
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 14px;
+    font-size: 16px;
     overflow: hidden;
+    flex-shrink: 0;
+}
+
+.mas-avatar-orb-dot {
+    position: absolute;
+    top: -1px;
+    right: -1px;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #22C55E;
+    border: 2px solid #fff;
+    pointer-events: none;
+}
+
+.mas-avatar-orb-label {
+    display: none;
 }
 
 .mas-avatar-orb-photo,
-.mas-drawer-orb-photo {
+.mas-drawer-orb-photo,
+.mas-drawer-pose-img {
     width: 100%;
     height: 100%;
     object-fit: cover;
     object-position: top center;
     display: block;
-}
-
-.mas-avatar-orb-ring {
-    position: absolute;
-    left: 8px;
-    width: 30px;
-    height: 30px;
-    border-radius: 50%;
-    border: 2px solid rgba(96, 165, 250, 0.55);
-    animation: mas-orb-ping 2.4s ease-out infinite;
-    pointer-events: none;
 }
 
 /* ---- BACKDROP Y DRAWER DE CHAT ---- */
@@ -465,7 +488,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 14px 16px;
+    gap: 10px;
+    padding: 12px 14px;
     background: linear-gradient(135deg, #0F172A, #1E293B);
     color: #fff;
     flex-shrink: 0;
@@ -475,48 +499,140 @@
     display: flex;
     align-items: center;
     gap: 10px;
+    min-width: 0;
+}
+
+.mas-drawer-meta {
+    min-width: 0;
 }
 
 .mas-drawer-orb {
-    width: 40px;
-    height: 40px;
+    width: 52px;
+    height: 52px;
     border-radius: 50%;
-    background: linear-gradient(135deg, var(--av-accent), var(--av-pink));
+    background: radial-gradient(circle at 50% 35%, rgba(59, 130, 246, 0.45), rgba(15, 23, 42, 0.95));
     display: flex;
     align-items: center;
     justify-content: center;
     font-size: 17px;
-    box-shadow: 0 0 14px rgba(59, 130, 246, 0.45);
+    box-shadow: 0 0 16px rgba(59, 130, 246, 0.42);
     flex-shrink: 0;
     overflow: hidden;
-    border: 2px solid rgba(96, 165, 250, 0.7);
+    border: 2px solid rgba(96, 165, 250, 0.8);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .mas-drawer-orb[data-state="speaking"] {
-    animation: mas-halo-pulse 0.8s ease-in-out infinite;
+    border-color: #60A5FA;
+    box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.28);
+    animation: mas-cutout-speak 1.5s ease-in-out infinite;
 }
 
 .mas-drawer-orb[data-state="listening"] {
-    background: linear-gradient(135deg, #EF4444, #F43F5E);
-    animation: mas-halo-pulse 0.6s ease-in-out infinite;
+    border-color: #FB7185;
+    box-shadow: 0 0 0 4px rgba(244, 63, 94, 0.32);
+    animation: mas-halo-pulse 0.7s ease-in-out infinite;
 }
 
 .mas-drawer-title {
     font-size: 14.5px;
     font-weight: 700;
     line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.mas-drawer-status-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 3px;
+}
+
+.mas-drawer-live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #22C55E;
+    flex-shrink: 0;
+}
+
+.mas-drawer-header[data-state="listening"] .mas-drawer-live-dot {
+    background: var(--av-pink);
+}
+
+.mas-drawer-header[data-state="speaking"] .mas-drawer-live-dot {
+    background: #60A5FA;
 }
 
 .mas-drawer-status {
     font-size: 11.5px;
     color: #93C5FD;
-    margin-top: 2px;
+    margin: 0;
 }
+
+.mas-drawer-wave {
+    display: none;
+    align-items: flex-end;
+    gap: 2px;
+    height: 11px;
+    margin-left: 2px;
+}
+
+.mas-drawer-wave i {
+    display: block;
+    width: 2.5px;
+    height: 4px;
+    border-radius: 99px;
+    background: #60A5FA;
+}
+
+.mas-drawer-header[data-state="speaking"] .mas-drawer-wave,
+.mas-drawer-header[data-state="listening"] .mas-drawer-wave {
+    display: inline-flex;
+}
+
+.mas-drawer-header[data-state="speaking"] .mas-drawer-wave i,
+.mas-drawer-header[data-state="listening"] .mas-drawer-wave i {
+    animation: mas-wave-bar 0.5s ease-in-out infinite alternate;
+}
+
+.mas-drawer-header[data-state="listening"] .mas-drawer-wave i {
+    background: #FB7185;
+}
+
+.mas-drawer-wave i:nth-child(2) { animation-delay: 0.14s; }
+.mas-drawer-wave i:nth-child(3) { animation-delay: 0.28s; }
 
 .mas-drawer-header-actions {
     display: flex;
     align-items: center;
     gap: 6px;
+    flex-shrink: 0;
+}
+
+.mas-drawer-voice-pill {
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid rgba(96, 165, 250, 0.45);
+    border-radius: 999px;
+    background: rgba(59, 130, 246, 0.22);
+    color: #fff;
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+}
+
+.mas-drawer-voice-pill.is-muted {
+    background: rgba(255, 255, 255, 0.1);
+    border-color: rgba(255, 255, 255, 0.18);
+    color: #CBD5E1;
 }
 
 .mas-drawer-icon-btn {
@@ -526,7 +642,7 @@
     border-radius: 50%;
     background: rgba(255, 255, 255, 0.12);
     color: #fff;
-    font-size: 16px;
+    font-size: 18px;
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -576,6 +692,29 @@
     border: 1px solid var(--border);
     border-bottom-left-radius: 4px;
     box-shadow: var(--shadow-sm);
+}
+
+.mas-msg-footer {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 8px;
+}
+
+.mas-msg-speak-btn {
+    border: none;
+    background: rgba(59, 130, 246, 0.08);
+    color: var(--av-accent);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.mas-msg-speak-btn:active {
+    background: rgba(59, 130, 246, 0.18);
 }
 
 /* Tarjetas de producto dentro del chat */
@@ -892,16 +1031,42 @@
     color: #fff;
 }
 
-/* ---- DESKTOP (>= 768px): Avatar junto al panel estilo waoo.pe ---- */
+/* ---- DESKTOP (>= 768px): Recogida en reposo, cuerpo completo al abrir el chat ---- */
 @media (min-width: 768px) {
     .mas-avatar-stage {
+        display: flex;
         right: 20px;
         bottom: 160px;
     }
 
     .mas-avatar-orb {
-        right: 16px;
-        bottom: 158px;
+        right: 20px;
+        bottom: calc(var(--nav-height) + 82px);
+        width: auto;
+        height: 46px;
+        padding: 0 14px 0 6px;
+        border-radius: 999px;
+    }
+
+    .mas-avatar-orb-core {
+        width: 34px;
+        height: 34px;
+    }
+
+    .mas-avatar-orb-dot {
+        top: 2px;
+        right: auto;
+        left: 30px;
+        width: 10px;
+        height: 10px;
+    }
+
+    .mas-avatar-orb-label {
+        display: inline;
+    }
+
+    .mas-avatar-orb:hover {
+        transform: translateY(-2px);
     }
 
     .mas-avatar-stage[data-scale="0"] .mas-avatar-media-frame {
@@ -924,9 +1089,8 @@
     }
 
     .mas-avatar-bubble {
-        right: 20px;
-        bottom: 486px;
-        width: 280px;
+        right: 132px;
+        bottom: calc(var(--nav-height) + 87px);
     }
 
     .mas-avatar-drawer {
@@ -943,10 +1107,13 @@
         transform: translateX(0);
     }
 
-    /* Cuando se abre el chat en desktop, el avatar se posiciona junto al drawer */
+    /* Cuando se abre el chat en desktop, el avatar aparece limpio junto al drawer */
     .mas-avatar-root.is-drawer-open .mas-avatar-stage {
         right: 422px;
-        bottom: 28px;
+        bottom: 24px;
+        opacity: 1;
+        pointer-events: auto;
+        transform: none;
         z-index: calc(var(--av-drawer-z) + 2);
     }
 }
