@@ -96,7 +96,7 @@
 .mas-avatar-stage {
     position: fixed;
     right: 12px;
-    bottom: calc(var(--nav-height) + 84px);
+    bottom: calc(var(--nav-height) + 86px);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -895,8 +895,13 @@
 /* ---- DESKTOP (>= 768px): Avatar junto al panel estilo waoo.pe ---- */
 @media (min-width: 768px) {
     .mas-avatar-stage {
-        right: 24px;
-        bottom: 92px;
+        right: 20px;
+        bottom: 160px;
+    }
+
+    .mas-avatar-orb {
+        right: 16px;
+        bottom: 158px;
     }
 
     .mas-avatar-stage[data-scale="0"] .mas-avatar-media-frame {
@@ -919,8 +924,8 @@
     }
 
     .mas-avatar-bubble {
-        right: 24px;
-        bottom: 420px;
+        right: 20px;
+        bottom: 486px;
         width: 280px;
     }
 

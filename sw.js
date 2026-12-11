@@ -1,5 +1,5 @@
 // Service Worker — Catálogo Digital de Pedidos
-const CACHE_NAME = 'catalogo-v3.17';
+const CACHE_NAME = 'catalogo-v3.18';
 const STATIC_ASSETS = [
     './',
     'index.html',
