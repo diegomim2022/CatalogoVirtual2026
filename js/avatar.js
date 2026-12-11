@@ -13,6 +13,7 @@ import {
   showToast
 } from './utils.js';
 import { resolveAvatarQuery } from './avatar-engine.js';
+import { createVoiceController } from './avatar-voice.js';
 
 const FALLBACK_MANIFEST = {
   name: 'Sofía',
@@ -52,16 +53,9 @@ let activePoseLayerIndex = 0;
 let idleTimer = null;
 let speakFallbackTimer = null;
 let bubbleTimer = null;
-let recognition = null;
-let isListening = false;
-let isStartingVoice = false;
-let didSubmitVoice = false;
-let voiceLangIndex = 0;
-let cachedVoices = [];
+let voiceController = null;
 let hasRealVideoClips = false;
 let hasCutoutPoses = false;
-
-const VOICE_LANGS = ['es-CO', 'es-ES', 'es'];
 
 // Referencias DOM
 const dom = {};
@@ -251,47 +245,9 @@ function crossfadePose(poseKey) {
   nextImg.src = url;
 }
 
-function stopBrowserSpeech() {
-  if ('speechSynthesis' in window) {
-    try { window.speechSynthesis.cancel(); } catch (_) { /* ignore */ }
-  }
-}
-
-function speakWithBrowserTts(text) {
-  if (isMuted || hasRealVideoClips || !('speechSynthesis' in window)) return false;
-  const clean = String(text || '')
-    .replace(/\*\*/g, '')
-    .replace(/\*/g, '')
-    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
-    .trim();
-  if (!clean) return false;
-
-  stopBrowserSpeech();
-  const utter = new SpeechSynthesisUtterance(clean);
-  utter.lang = 'es-CO';
-  utter.rate = 1.04;
-  utter.pitch = 1.06;
-
-  const voices = cachedVoices.length > 0 ? cachedVoices : (window.speechSynthesis.getVoices?.() || []);
-  const preferred = voices.find(v => /es-(CO|MX|US|ES)/i.test(v.lang) && /female|paulina|monica|salome|dalia|sabina|sofia|helena|paloma|google español/i.test(v.name))
-    || voices.find(v => /^es/i.test(v.lang));
-  if (preferred) utter.voice = preferred;
-
-  utter.onend = () => {
-    setAvatarVisualState('idle');
-    crossfadePose('reposo');
-  };
-  utter.onerror = () => {
-    setAvatarVisualState('idle');
-    crossfadePose('reposo');
-  };
-
-  try {
-    window.speechSynthesis.speak(utter);
-    return true;
-  } catch (_) {
-    return false;
-  }
+function getVoiceApiUrl() {
+  const raw = (CONFIG.voiceApiUrl || manifest?.voice?.apiUrl || '').trim();
+  return raw ? raw.replace(/\/+$/, '') : '';
 }
 
 function triggerPoseOrPlaceholderAnimation(clipKey, { holdDurationMs = 2800 } = {}) {
@@ -303,7 +259,7 @@ function triggerPoseOrPlaceholderAnimation(clipKey, { holdDurationMs = 2800 } = 
 
   if (!isIdle) {
     speakFallbackTimer = setTimeout(() => {
-      if (!('speechSynthesis' in window) || !window.speechSynthesis.speaking) {
+      if (!voiceController?.isSpeaking()) {
         setAvatarVisualState('idle');
         crossfadePose('reposo');
       }
@@ -332,8 +288,17 @@ export function playAvatarClip(clipKey, { speechText = '' } = {}) {
     return;
   }
 
-  const spoke = speechText ? speakWithBrowserTts(speechText) : false;
-  triggerPoseOrPlaceholderAnimation(clipKey, { holdDurationMs: spoke ? 12000 : 2800 });
+  if (speechText && !isMuted && voiceController) {
+    triggerPoseOrPlaceholderAnimation(clipKey, { holdDurationMs: 14000 });
+    voiceController.speak(speechText, {
+      onEnd: () => {
+        setAvatarVisualState('idle');
+        crossfadePose('reposo');
+      }
+    });
+    return;
+  }
+  triggerPoseOrPlaceholderAnimation(clipKey, { holdDurationMs: 2800 });
 }
 
 // ---- CONSTRUCCIÓN DEL DOM ----
@@ -720,9 +685,11 @@ function toggleMute() {
   isMuted = !isMuted;
   syncMuteButtons();
   if (isMuted) {
-    stopBrowserSpeech();
+    voiceController?.stopSpeaking();
+    setAvatarVisualState('idle');
+    crossfadePose('reposo');
   } else if (!hasRealVideoClips) {
-    showToast('Voz activada: Sofía leerá sus respuestas en voz alta', 'success');
+    showToast('Voz activada: Sofía responderá en voz alta', 'success');
   }
 }
 
@@ -809,8 +776,9 @@ export function closeDrawer() {
   dom.root?.classList.remove('is-drawer-open');
   dom.backdrop.classList.remove('is-open');
   dom.drawer.classList.remove('is-open');
-  stopVoiceInput();
-  stopBrowserSpeech();
+  voiceController?.stopListening({ cancelUpload: true });
+  voiceController?.stopSpeaking();
+  clearVoiceBanner();
 
   setTimeout(() => {
     if (!isDrawerOpen) {
@@ -825,13 +793,17 @@ function syncVoiceButtons(active) {
     btn.classList.toggle('is-listening', Boolean(active));
     btn.setAttribute('aria-pressed', String(Boolean(active)));
   });
-  if (active) {
-    dom.voiceBanner?.classList.remove('is-error');
-    dom.voiceBanner?.classList.add('is-active');
-    if (dom.voiceActionBtn) dom.voiceActionBtn.textContent = 'Detener';
-  } else {
+  if (!active) {
     dom.voiceBanner?.classList.remove('is-active');
   }
+}
+
+function showVoiceListeningBanner(text, btnLabel = 'Detener') {
+  if (!dom.voiceBanner || !dom.voiceTranscript) return;
+  dom.voiceBanner.classList.remove('is-error');
+  dom.voiceBanner.classList.add('is-active');
+  dom.voiceTranscript.textContent = text;
+  if (dom.voiceActionBtn) dom.voiceActionBtn.textContent = btnLabel;
 }
 
 function showVoiceErrorBanner(message) {
@@ -849,161 +821,19 @@ function clearVoiceBanner() {
   dom.voiceBanner?.classList.remove('is-active', 'is-error');
 }
 
-function launchSpeechRecognition(langIndex = 0) {
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  didSubmitVoice = false;
-  let lastInterim = '';
-  let retryingLang = false;
-  const startedAt = Date.now();
-  const chosenLang = VOICE_LANGS[langIndex] || 'es';
-
-  isStartingVoice = true;
-  clearVoiceBanner();
-  syncVoiceButtons(true);
-  if (dom.voiceTranscript) dom.voiceTranscript.textContent = 'Iniciando micrófono...';
-
-  recognition = new SpeechRecognition();
-  recognition.lang = chosenLang;
-  recognition.continuous = false;
-  recognition.interimResults = true;
-  recognition.maxAlternatives = 1;
-
-  recognition.onstart = () => {
-    isStartingVoice = false;
-    isListening = true;
-    syncVoiceButtons(true);
-    if (dom.voiceTranscript) dom.voiceTranscript.textContent = 'Escuchando... habla ahora';
-    setAvatarVisualState('listening');
-  };
-
-  recognition.onresult = (event) => {
-    let interimText = '';
-    let finalText = '';
-
-    for (let i = event.resultIndex; i < event.results.length; i++) {
-      const piece = event.results[i]?.[0]?.transcript || '';
-      if (event.results[i].isFinal) {
-        finalText += piece;
-      } else {
-        interimText += piece;
-      }
-    }
-
-    const preview = (finalText || interimText).trim();
-    if (preview) {
-      lastInterim = preview;
-      if (dom.voiceTranscript) dom.voiceTranscript.textContent = `"${preview}"`;
-      if (dom.input) dom.input.value = preview;
-    }
-
-    if (finalText.trim()) {
-      didSubmitVoice = true;
-      const query = finalText.trim();
-      if (dom.input) dom.input.value = '';
-      stopVoiceInput({ keepVisualState: true });
-      handleUserQuery(query);
-    }
-  };
-
-  recognition.onerror = (event) => {
-    const code = event?.error || 'unknown';
-    isStartingVoice = false;
-
-    // Si el idioma es-CO no está soportado, reintentar automáticamente con es-ES / es
-    if (code === 'language-not-supported' && langIndex + 1 < VOICE_LANGS.length) {
-      retryingLang = true;
-      voiceLangIndex = langIndex + 1;
-      stopVoiceInput({ keepVisualState: true });
-      launchSpeechRecognition(voiceLangIndex);
-      return;
-    }
-
-    stopVoiceInput();
-
-    if (code === 'aborted') return;
-
-    if (code === 'not-allowed' || code === 'service-not-allowed') {
-      showVoiceErrorBanner('Permiso de micrófono bloqueado. Toca el ícono del candado junto a la URL, permite el Micrófono y vuelve a tocar 🎤.');
-    } else if (code === 'no-speech') {
-      showVoiceErrorBanner('No se escuchó voz. Habla cerca del micrófono apenas aparezca "Escuchando..."');
-    } else if (code === 'audio-capture') {
-      showVoiceErrorBanner('No se detectó ningún micrófono activo en este dispositivo.');
-    } else if (code === 'network') {
-      const fastFail = (Date.now() - startedAt) < 1800;
-      const msg = fastFail
-        ? 'Este navegador bloqueó el servicio de voz (error: network). Si usas Brave, Opera o un bloqueador, prueba en Chrome, Edge o Safari.'
-        : 'Error de red en el reconocimiento de voz (network). Verifica tu conexión e intenta de nuevo.';
-      showVoiceErrorBanner(msg);
-    } else {
-      showVoiceErrorBanner(`No se pudo usar el micrófono (${code}). Verifica permisos o intenta en Chrome/Edge/Safari.`);
-    }
-  };
-
-  recognition.onend = () => {
-    isStartingVoice = false;
-    if (retryingLang) return;
-
-    if (!didSubmitVoice && lastInterim.trim()) {
-      didSubmitVoice = true;
-      const query = lastInterim.trim();
-      if (dom.input) dom.input.value = '';
-      stopVoiceInput({ keepVisualState: true });
-      handleUserQuery(query);
-      return;
-    }
-    stopVoiceInput({ keepVisualState: didSubmitVoice });
-  };
-
-  try {
-    recognition.start();
-  } catch (err) {
-    isStartingVoice = false;
-    stopVoiceInput();
-    showVoiceErrorBanner(`No se pudo iniciar el micrófono (${err?.name || 'error'}). Toca 🎤 nuevamente.`);
-  }
-}
-
 function startVoiceInput() {
   if (!isDrawerOpen) openDrawer({ silentGreeting: true });
-
-  if (!window.isSecureContext) {
-    showVoiceErrorBanner('El micrófono requiere HTTPS (GitHub Pages) o localhost para funcionar.');
-    return;
-  }
-
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SpeechRecognition) {
-    showVoiceErrorBanner('Tu navegador no soporta reconocimiento de voz integrado. Ábrelo en Chrome, Edge o Safari.');
-    return;
-  }
-
-  if (isListening || isStartingVoice) {
-    stopVoiceInput();
-    clearVoiceBanner();
-    return;
-  }
-
-  // Al preguntar por voz, activamos automáticamente la voz de respuesta de Sofía
-  stopBrowserSpeech();
-  if (isMuted) {
-    isMuted = false;
-    syncMuteButtons();
-  }
-
-  launchSpeechRecognition(voiceLangIndex);
+  voiceController?.startListening();
 }
 
-function stopVoiceInput({ keepVisualState = false } = {}) {
-  isListening = false;
-  isStartingVoice = false;
-  syncVoiceButtons(false);
-  if (!keepVisualState) {
-    setAvatarVisualState('idle');
-  }
-  if (recognition) {
-    const ref = recognition;
-    recognition = null;
-    try { ref.stop(); } catch (_) { /* ignore */ }
+function handleVoiceBannerAction() {
+  if (voiceController?.isListening()) {
+    // Si estamos grabando con Worker universal, pulsar "Enviar" finaliza y transcribe
+    const usingWorker = Boolean(getVoiceApiUrl());
+    voiceController.stopListening({ cancelUpload: !usingWorker });
+    if (!usingWorker) clearVoiceBanner();
+  } else {
+    clearVoiceBanner();
   }
 }
 
@@ -1043,10 +873,7 @@ function bindEvents() {
     }
     else if (action === 'toggle-mute') toggleMute();
     else if (action === 'voice') startVoiceInput();
-    else if (action === 'stop-voice') {
-      stopVoiceInput();
-      clearVoiceBanner();
-    }
+    else if (action === 'stop-voice') handleVoiceBannerAction();
     else if (action === 'resize-down') {
       scaleLevel = Math.max(0, scaleLevel - 1);
       applyScaleState();
@@ -1114,14 +941,33 @@ export async function initAvatar() {
   hasRealVideoClips = detectConfiguredClips(manifest);
   hasCutoutPoses = detectConfiguredPoses(manifest);
 
-  // Precargar voces del navegador para TTS en español
-  if ('speechSynthesis' in window) {
-    const loadVoices = () => {
-      cachedVoices = window.speechSynthesis.getVoices?.() || [];
-    };
-    loadVoices();
-    window.speechSynthesis.addEventListener?.('voiceschanged', loadVoices);
-  }
+  voiceController = createVoiceController({
+    getVoiceApiUrl,
+    isMuted: () => isMuted,
+    hasRealVideoClips: () => hasRealVideoClips,
+    onStateChange: (st) => {
+      setAvatarVisualState(st);
+      if (st === 'idle') crossfadePose('reposo');
+    },
+    onVoiceButtonSync: syncVoiceButtons,
+    onBannerListening: showVoiceListeningBanner,
+    onBannerError: showVoiceErrorBanner,
+    onBannerClear: clearVoiceBanner,
+    onTranscriptPreview: (text) => {
+      showVoiceListeningBanner(`"${text}"`, 'Detener');
+      if (dom.input) dom.input.value = text;
+    },
+    onTranscriptFinal: (text) => {
+      if (dom.input) dom.input.value = '';
+      handleUserQuery(text);
+    },
+    onUnmuteForVoice: () => {
+      if (isMuted) {
+        isMuted = false;
+        syncMuteButtons();
+      }
+    }
+  });
 
   // Precargar poses transparentes en segundo plano para transiciones instantáneas
   if (hasCutoutPoses) {

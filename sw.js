@@ -1,5 +1,5 @@
 // Service Worker — Catálogo Digital de Pedidos
-const CACHE_NAME = 'catalogo-v3.14';
+const CACHE_NAME = 'catalogo-v3.15';
 const STATIC_ASSETS = [
     './',
     'index.html',
@@ -16,6 +16,7 @@ const STATIC_ASSETS = [
     'js/detail.js',
     'js/avatar.js',
     'js/avatar-engine.js',
+    'js/avatar-voice.js',
     'avatar/manifest.json',
     'avatar/clips/sofia_reposo.webp',
     'avatar/clips/sofia_saludo.webp',
@@ -70,8 +71,10 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // 1. NUNCA cachear respuestas de Google Sheets ni APIs (siempre red)
-    if (url.hostname === 'docs.google.com' || url.hostname === 'script.google.com') {
+    // 1. NUNCA cachear respuestas de Google Sheets, Apps Script ni Worker de voz (siempre red)
+    if (url.hostname === 'docs.google.com' ||
+        url.hostname === 'script.google.com' ||
+        url.hostname.endsWith('.workers.dev')) {
         event.respondWith(fetch(event.request));
         return;
     }
