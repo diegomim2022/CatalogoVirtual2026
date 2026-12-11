@@ -9,14 +9,14 @@
     --av-pink: #F43F5E;
     --av-dark: #0F172A;
     --av-z: 260;
-    --av-drawer-z: 1500;
+    --av-drawer-z: 950;
     position: fixed;
     inset: 0;
     pointer-events: none;
     z-index: var(--av-z);
 }
 
-/* Elevar el stacking context completo al abrir el chat para quedar sobre .bottom-nav (z-index: 200) y .toast (1000) */
+/* Elevar sobre .bottom-nav (200) y .success-overlay (500), manteniendo .toast (1000) y .zoom-modal (2000) encima */
 .mas-avatar-root.is-drawer-open {
     z-index: var(--av-drawer-z);
 }
@@ -756,6 +756,28 @@
 
 .mas-voice-banner.is-active {
     display: flex;
+}
+
+.mas-voice-banner.is-error {
+    display: flex;
+    background: #FFFBEB;
+    border-top-color: #FDE68A;
+    color: #92400E;
+}
+
+.mas-voice-banner.is-error .mas-voice-dot {
+    background: #F59E0B;
+    animation: none;
+}
+
+.mas-voice-banner.is-error .mas-voice-transcript {
+    white-space: normal;
+    line-height: 1.35;
+}
+
+.mas-voice-banner.is-error .mas-voice-stop {
+    background: #FEF3C7;
+    color: #92400E;
 }
 
 .mas-voice-banner-left {

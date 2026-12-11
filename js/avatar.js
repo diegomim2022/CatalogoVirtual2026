@@ -54,10 +54,14 @@ let speakFallbackTimer = null;
 let bubbleTimer = null;
 let recognition = null;
 let isListening = false;
+let isStartingVoice = false;
 let didSubmitVoice = false;
+let voiceLangIndex = 0;
 let cachedVoices = [];
 let hasRealVideoClips = false;
 let hasCutoutPoses = false;
+
+const VOICE_LANGS = ['es-CO', 'es-ES', 'es'];
 
 // Referencias DOM
 const dom = {};
@@ -454,7 +458,7 @@ function buildAvatarMarkup() {
           <span class="mas-voice-dot" aria-hidden="true"></span>
           <span id="mas-voice-transcript" class="mas-voice-transcript">Escuchando... habla ahora</span>
         </div>
-        <button type="button" class="mas-voice-stop" data-avatar-action="stop-voice">Detener</button>
+        <button type="button" id="mas-voice-action-btn" class="mas-voice-stop" data-avatar-action="stop-voice">Detener</button>
       </div>
 
       <form id="mas-drawer-form" class="mas-drawer-form">
@@ -490,6 +494,7 @@ function buildAvatarMarkup() {
   dom.quickBar = root.querySelector('#mas-drawer-quick');
   dom.voiceBanner = root.querySelector('#mas-voice-banner');
   dom.voiceTranscript = root.querySelector('#mas-voice-transcript');
+  dom.voiceActionBtn = root.querySelector('#mas-voice-action-btn');
   dom.form = root.querySelector('#mas-drawer-form');
   dom.input = root.querySelector('#mas-drawer-input');
   dom.micBtn = root.querySelector('#mas-drawer-mic');
@@ -820,41 +825,51 @@ function syncVoiceButtons(active) {
     btn.classList.toggle('is-listening', Boolean(active));
     btn.setAttribute('aria-pressed', String(Boolean(active)));
   });
-  dom.voiceBanner?.classList.toggle('is-active', Boolean(active));
+  if (active) {
+    dom.voiceBanner?.classList.remove('is-error');
+    dom.voiceBanner?.classList.add('is-active');
+    if (dom.voiceActionBtn) dom.voiceActionBtn.textContent = 'Detener';
+  } else {
+    dom.voiceBanner?.classList.remove('is-active');
+  }
 }
 
-function startVoiceInput() {
+function showVoiceErrorBanner(message) {
+  if (!dom.voiceBanner || !dom.voiceTranscript) {
+    showToast(message, 'warning');
+    return;
+  }
+  dom.voiceBanner.classList.remove('is-active');
+  dom.voiceBanner.classList.add('is-error');
+  dom.voiceTranscript.textContent = message;
+  if (dom.voiceActionBtn) dom.voiceActionBtn.textContent = 'Cerrar';
+}
+
+function clearVoiceBanner() {
+  dom.voiceBanner?.classList.remove('is-active', 'is-error');
+}
+
+function launchSpeechRecognition(langIndex = 0) {
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SpeechRecognition) {
-    showToast('Abre el catálogo en Chrome, Edge o Safari para usar preguntas por voz.', 'warning');
-    if (!isDrawerOpen) openDrawer({ silentGreeting: true });
-    return;
-  }
-
-  if (isListening) {
-    stopVoiceInput();
-    return;
-  }
-
-  // Al preguntar por voz, activamos automáticamente la voz de respuesta de Sofía
-  stopBrowserSpeech();
-  if (isMuted) {
-    isMuted = false;
-    syncMuteButtons();
-  }
-
-  if (!isDrawerOpen) openDrawer({ silentGreeting: true });
-
   didSubmitVoice = false;
   let lastInterim = '';
+  let retryingLang = false;
+  const startedAt = Date.now();
+  const chosenLang = VOICE_LANGS[langIndex] || 'es';
+
+  isStartingVoice = true;
+  clearVoiceBanner();
+  syncVoiceButtons(true);
+  if (dom.voiceTranscript) dom.voiceTranscript.textContent = 'Iniciando micrófono...';
 
   recognition = new SpeechRecognition();
-  recognition.lang = 'es-CO';
+  recognition.lang = chosenLang;
   recognition.continuous = false;
   recognition.interimResults = true;
   recognition.maxAlternatives = 1;
 
   recognition.onstart = () => {
+    isStartingVoice = false;
     isListening = true;
     syncVoiceButtons(true);
     if (dom.voiceTranscript) dom.voiceTranscript.textContent = 'Escuchando... habla ahora';
@@ -891,23 +906,43 @@ function startVoiceInput() {
   };
 
   recognition.onerror = (event) => {
-    const code = event?.error || '';
+    const code = event?.error || 'unknown';
+    isStartingVoice = false;
+
+    // Si el idioma es-CO no está soportado, reintentar automáticamente con es-ES / es
+    if (code === 'language-not-supported' && langIndex + 1 < VOICE_LANGS.length) {
+      retryingLang = true;
+      voiceLangIndex = langIndex + 1;
+      stopVoiceInput({ keepVisualState: true });
+      launchSpeechRecognition(voiceLangIndex);
+      return;
+    }
+
     stopVoiceInput();
+
+    if (code === 'aborted') return;
+
     if (code === 'not-allowed' || code === 'service-not-allowed') {
-      showToast('Permite el acceso al micrófono en tu navegador para hablar con Sofía.', 'error');
+      showVoiceErrorBanner('Permiso de micrófono bloqueado. Toca el ícono del candado junto a la URL, permite el Micrófono y vuelve a tocar 🎤.');
     } else if (code === 'no-speech') {
-      showToast('No escuché tu voz. Toca 🎤 e intenta nuevamente.', 'warning');
+      showVoiceErrorBanner('No se escuchó voz. Habla cerca del micrófono apenas aparezca "Escuchando..."');
     } else if (code === 'audio-capture') {
-      showToast('No se detectó un micrófono disponible.', 'error');
+      showVoiceErrorBanner('No se detectó ningún micrófono activo en este dispositivo.');
     } else if (code === 'network') {
-      showToast('El reconocimiento de voz requiere conexión a internet.', 'warning');
-    } else if (code !== 'aborted') {
-      showToast('No pude reconocerte. Intenta nuevamente o escribe tu consulta.', 'warning');
+      const fastFail = (Date.now() - startedAt) < 1800;
+      const msg = fastFail
+        ? 'Este navegador bloqueó el servicio de voz (error: network). Si usas Brave, Opera o un bloqueador, prueba en Chrome, Edge o Safari.'
+        : 'Error de red en el reconocimiento de voz (network). Verifica tu conexión e intenta de nuevo.';
+      showVoiceErrorBanner(msg);
+    } else {
+      showVoiceErrorBanner(`No se pudo usar el micrófono (${code}). Verifica permisos o intenta en Chrome/Edge/Safari.`);
     }
   };
 
   recognition.onend = () => {
-    // Si el navegador cortó antes de marcar isFinal pero sí capturó texto, enviarlo
+    isStartingVoice = false;
+    if (retryingLang) return;
+
     if (!didSubmitVoice && lastInterim.trim()) {
       didSubmitVoice = true;
       const query = lastInterim.trim();
@@ -921,14 +956,46 @@ function startVoiceInput() {
 
   try {
     recognition.start();
-  } catch (_) {
+  } catch (err) {
+    isStartingVoice = false;
     stopVoiceInput();
-    showToast('No se pudo iniciar el micrófono. Verifica los permisos del navegador.', 'warning');
+    showVoiceErrorBanner(`No se pudo iniciar el micrófono (${err?.name || 'error'}). Toca 🎤 nuevamente.`);
   }
+}
+
+function startVoiceInput() {
+  if (!isDrawerOpen) openDrawer({ silentGreeting: true });
+
+  if (!window.isSecureContext) {
+    showVoiceErrorBanner('El micrófono requiere HTTPS (GitHub Pages) o localhost para funcionar.');
+    return;
+  }
+
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    showVoiceErrorBanner('Tu navegador no soporta reconocimiento de voz integrado. Ábrelo en Chrome, Edge o Safari.');
+    return;
+  }
+
+  if (isListening || isStartingVoice) {
+    stopVoiceInput();
+    clearVoiceBanner();
+    return;
+  }
+
+  // Al preguntar por voz, activamos automáticamente la voz de respuesta de Sofía
+  stopBrowserSpeech();
+  if (isMuted) {
+    isMuted = false;
+    syncMuteButtons();
+  }
+
+  launchSpeechRecognition(voiceLangIndex);
 }
 
 function stopVoiceInput({ keepVisualState = false } = {}) {
   isListening = false;
+  isStartingVoice = false;
   syncVoiceButtons(false);
   if (!keepVisualState) {
     setAvatarVisualState('idle');
@@ -976,7 +1043,10 @@ function bindEvents() {
     }
     else if (action === 'toggle-mute') toggleMute();
     else if (action === 'voice') startVoiceInput();
-    else if (action === 'stop-voice') stopVoiceInput();
+    else if (action === 'stop-voice') {
+      stopVoiceInput();
+      clearVoiceBanner();
+    }
     else if (action === 'resize-down') {
       scaleLevel = Math.max(0, scaleLevel - 1);
       applyScaleState();
