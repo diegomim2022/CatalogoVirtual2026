@@ -1441,6 +1441,32 @@ body {
     box-shadow: 0 6px 20px rgba(37, 211, 102, 0.4);
 }
 
+.share-product-btn {
+    width: 100%;
+    padding: 14px 16px;
+    background: var(--surface, #ffffff);
+    color: var(--text-primary);
+    border: 1.5px solid var(--border);
+    border-radius: var(--radius-md);
+    font-size: 15px;
+    font-family: 'Manrope', sans-serif;
+    font-weight: 700;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    transition: all var(--transition-fast);
+    touch-action: manipulation;
+}
+
+.share-product-btn:hover {
+    border-color: #25D366;
+    color: #16a34a;
+    background: rgba(37, 211, 102, 0.06);
+    transform: translateY(-1px);
+}
+
 /* Related Products */
 .related-products-section {
     margin-top: 32px;

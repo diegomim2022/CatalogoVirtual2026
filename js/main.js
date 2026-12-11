@@ -42,7 +42,8 @@ import {
   setDetailImage,
   changeDetailImage,
   changeDetailQty,
-  orderSingleProductWhatsApp
+  orderSingleProductWhatsApp,
+  shareProductWhatsApp
 } from './detail.js';
 import {
   initLogin,
@@ -192,6 +193,7 @@ Object.assign(window, {
   changeDetailImage,
   changeDetailQty,
   orderSingleProductWhatsApp,
+  shareProductWhatsApp,
   addToCartFromDetail,
   clearCart,
   removeFromCart,

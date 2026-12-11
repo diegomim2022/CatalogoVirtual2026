@@ -73,7 +73,8 @@ export function renderDetail() {
       existingIframe.src = 'about:blank';
   }
 
-  wrapper.innerHTML = media.map(item => {
+  wrapper.innerHTML = '';
+  wrapper.innerHTML = media.map((item, idx) => {
     if (item.type === 'video') {
       if (item.native) {
         return `
@@ -90,8 +91,9 @@ export function renderDetail() {
   `;
     }
     const driveId = getDriveId(item.src);
+    const loadingAttr = idx === 0 ? 'eager' : 'lazy';
     return `
-    <img src="${escapeHtml(item.src)}" alt="${escapeHtml(product.name)}" data-drive-id="${driveId || ''}" loading="lazy" draggable="false" onerror="handleImgError(this)">
+    <img src="${escapeHtml(item.src)}" alt="${escapeHtml(product.name)}" data-drive-id="${driveId || ''}" loading="${loadingAttr}" draggable="false" onerror="handleImgError(this)">
   `;
   }).join('');
 
@@ -195,7 +197,11 @@ export function renderDetail() {
   } else {
     state.currentDetailImageIndex = 0; // Reset index to first image
     updateDetailDots(media.length);
-    wrapper.scrollLeft = 0; // Ensure starts at beginning
+    if (typeof wrapper.scrollTo === 'function') {
+      wrapper.scrollTo({ left: 0, behavior: 'instant' });
+    } else {
+      wrapper.scrollLeft = 0;
+    }
   }
 
   // Arrow buttons visibility
@@ -447,5 +453,33 @@ export function orderSingleProductWhatsApp() {
   }
   
   const waUrl = `https://wa.me/${CONFIG.vendorPhone}?text=${encodeURIComponent(msg)}`;
+  window.open(waUrl, '_blank');
+}
+
+export function shareProductWhatsApp() {
+  const product = state.selectedProduct;
+  if (!product) return;
+
+  const price = getProductPrice(product);
+  const shareUrlObj = new URL(window.location.href);
+  shareUrlObj.search = '';
+  shareUrlObj.hash = '';
+  shareUrlObj.searchParams.set('producto', product.reference || product.id);
+  const productUrl = shareUrlObj.toString();
+
+  const cleanDesc = (product.description || '').trim();
+  const shortDesc = cleanDesc.length > 180 ? `${cleanDesc.slice(0, 177)}...` : cleanDesc;
+
+  let msg = `*${product.name}*\n`;
+  if (product.reference) {
+    msg += `Ref: ${product.reference}\n`;
+  }
+  msg += `Precio: ${formatCurrency(price)}\n`;
+  if (shortDesc) {
+    msg += `\n${shortDesc}\n`;
+  }
+  msg += `\nVer producto aquí:\n${productUrl}`;
+
+  const waUrl = `https://wa.me/?text=${encodeURIComponent(msg)}`;
   window.open(waUrl, '_blank');
 }

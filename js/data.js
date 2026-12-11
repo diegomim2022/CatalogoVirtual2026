@@ -123,9 +123,12 @@ export async function initData() {
   document.body.classList.add('loading-skeleton');
   renderSkeletons();
 
+  const initialParams = new URLSearchParams(window.location.search);
+  const hasSharedProduct = Boolean((initialParams.get('producto') || initialParams.get('p') || '').trim());
+
   // Fetch products and clients in parallel for faster loading
   const [sheetProducts, sheetClients] = await Promise.all([
-    fetchSheetData(CONFIG.gids.productos),
+    fetchSheetData(CONFIG.gids.productos, hasSharedProduct),
     fetchSheetData(CONFIG.gids.clientes)
   ]);
 
@@ -215,4 +218,10 @@ export async function initData() {
 
   renderHeader();
   startPromoRotation();
+
+  const sharedParams = new URLSearchParams(window.location.search);
+  const sharedProduct = (sharedParams.get('producto') || sharedParams.get('p') || '').trim();
+  if (sharedProduct && typeof window.openProduct === 'function') {
+    window.openProduct(sharedProduct);
+  }
 }
