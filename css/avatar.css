@@ -1,0 +1,896 @@
+/* ============================
+   AVATAR ASISTENTE INTERACTIVO (NIVEL 1)
+   Inspirado en arquitectura flotante de clips alfa
+   ============================ */
+
+.mas-avatar-root {
+    --av-accent: #3B82F6;
+    --av-accent-2: #6366F1;
+    --av-pink: #F43F5E;
+    --av-dark: #0F172A;
+    --av-z: 160;
+    --av-drawer-z: 1050;
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: var(--av-z);
+}
+
+.mas-avatar-root.is-hidden {
+    display: none !important;
+}
+
+/* ---- BURBUJA DE SALUDO ---- */
+.mas-avatar-bubble {
+    display: none;
+    position: fixed;
+    right: 16px;
+    bottom: calc(var(--nav-height) + 306px);
+    width: min(260px, calc(100vw - 32px));
+    background: var(--bg-card);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    border-radius: 18px 18px 4px 18px;
+    padding: 12px 28px 12px 14px;
+    box-shadow: 0 12px 30px rgba(15, 23, 42, 0.16);
+    pointer-events: auto;
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+    transition: opacity 0.24s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    z-index: calc(var(--av-z) + 2);
+}
+
+.mas-avatar-bubble.is-visible {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+}
+
+.mas-avatar-bubble-close {
+    position: absolute;
+    top: 6px;
+    right: 8px;
+    width: 22px;
+    height: 22px;
+    border: none;
+    background: var(--border-light);
+    color: var(--text-secondary);
+    border-radius: 50%;
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.mas-avatar-bubble-text {
+    font-size: 12.5px;
+    line-height: 1.42;
+    color: var(--text-primary);
+    margin-bottom: 8px;
+}
+
+.mas-avatar-bubble-cta {
+    border: none;
+    background: linear-gradient(135deg, var(--av-accent), var(--av-accent-2));
+    color: #fff;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.mas-avatar-bubble-cta:active {
+    transform: scale(0.97);
+}
+
+/* ---- ESCENARIO FLOTANTE DEL AVATAR ---- */
+.mas-avatar-stage {
+    position: fixed;
+    right: 12px;
+    bottom: calc(var(--nav-height) + 84px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    pointer-events: auto;
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, right 0.28s ease;
+}
+
+.mas-avatar-root.is-minimized .mas-avatar-stage,
+.mas-avatar-root.is-screen-compact .mas-avatar-stage {
+    opacity: 0;
+    pointer-events: none;
+    transform: scale(0.7) translateY(20px);
+}
+
+.mas-avatar-hitarea {
+    border: none;
+    background: transparent;
+    padding: 0;
+    cursor: pointer;
+    display: block;
+    position: relative;
+}
+
+.mas-avatar-media-frame {
+    position: relative;
+    width: 102px;
+    height: 124px;
+    border-radius: 22px;
+    overflow: hidden;
+    background: linear-gradient(160deg, rgba(15, 23, 42, 0.92), rgba(30, 41, 59, 0.88));
+    border: 1.5px solid rgba(96, 165, 250, 0.45);
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.22);
+    transition: width 0.22s ease, height 0.22s ease, box-shadow 0.22s ease;
+}
+
+/* Cuando hay recorte transparente real (poses WebP o clips alfa): flotante sin caja estilo waoo.pe */
+.mas-avatar-stage.has-video .mas-avatar-media-frame,
+.mas-avatar-stage.has-cutout .mas-avatar-media-frame {
+    width: 112px;
+    height: 184px;
+    border-radius: 0;
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+    overflow: visible;
+    filter: drop-shadow(0 12px 20px rgba(15, 23, 42, 0.28));
+}
+
+.mas-avatar-stage.has-video .mas-avatar-placeholder,
+.mas-avatar-stage.has-cutout .mas-avatar-placeholder,
+.mas-avatar-stage.has-video .mas-avatar-online-dot,
+.mas-avatar-stage.has-cutout .mas-avatar-online-dot {
+    display: none;
+}
+
+.mas-avatar-stage.has-video .mas-avatar-pose {
+    display: none;
+}
+
+/* Capas de pose transparente con cross-fade suave y respiración natural */
+.mas-avatar-pose {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    object-position: bottom center;
+    opacity: 0;
+    transition: opacity 0.2s ease, transform 0.28s ease;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-drag: none;
+}
+
+.mas-avatar-pose.is-active {
+    opacity: 1;
+    animation: mas-cutout-breathe 4.2s ease-in-out infinite;
+}
+
+.mas-avatar-stage[data-state="speaking"] .mas-avatar-pose.is-active {
+    animation: mas-cutout-speak 1.8s ease-in-out infinite;
+}
+
+/* Capas de video superpuestas para cross-fade sin parpadeo */
+.mas-avatar-video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    opacity: 0;
+    transition: opacity 0.14s ease;
+    pointer-events: none;
+}
+
+.mas-avatar-video.is-active {
+    opacity: 1;
+}
+
+.mas-avatar-poster {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    pointer-events: none;
+}
+
+/* Placeholder visual animado (antes de grabar/generar los clips finales) */
+.mas-avatar-placeholder {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    overflow: hidden;
+}
+
+.mas-avatar-halo {
+    position: absolute;
+    top: 12%;
+    width: 78px;
+    height: 78px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(59, 130, 246, 0.45) 0%, rgba(244, 63, 94, 0.16) 55%, transparent 72%);
+    animation: mas-halo-pulse 3.6s ease-in-out infinite;
+}
+
+.mas-avatar-figure {
+    position: relative;
+    width: 88%;
+    height: 88%;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    animation: mas-avatar-breathe 3.8s ease-in-out infinite;
+}
+
+.mas-avatar-svg {
+    width: 100%;
+    height: 100%;
+}
+
+.mas-avatar-eyes {
+    transform-origin: 60px 54px;
+    animation: mas-avatar-blink 4.8s infinite;
+}
+
+.mas-avatar-wave {
+    position: absolute;
+    bottom: 22px;
+    display: flex;
+    align-items: flex-end;
+    gap: 3px;
+    height: 14px;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+}
+
+.mas-avatar-wave span {
+    width: 3px;
+    height: 4px;
+    border-radius: 99px;
+    background: #60A5FA;
+}
+
+.mas-avatar-stage[data-state="speaking"] .mas-avatar-wave,
+.mas-avatar-stage[data-state="listening"] .mas-avatar-wave {
+    opacity: 1;
+}
+
+.mas-avatar-stage[data-state="speaking"] .mas-avatar-wave span,
+.mas-avatar-stage[data-state="listening"] .mas-avatar-wave span {
+    animation: mas-wave-bar 0.55s ease-in-out infinite alternate;
+}
+
+.mas-avatar-stage[data-state="listening"] .mas-avatar-wave span {
+    background: var(--av-pink);
+}
+
+.mas-avatar-wave span:nth-child(2) { animation-delay: 0.12s; }
+.mas-avatar-wave span:nth-child(3) { animation-delay: 0.24s; }
+.mas-avatar-wave span:nth-child(4) { animation-delay: 0.36s; }
+
+.mas-avatar-nameplate {
+    position: absolute;
+    bottom: 5px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.78);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    backdrop-filter: blur(4px);
+    white-space: nowrap;
+}
+
+.mas-avatar-online-dot {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #22C55E;
+    box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.8);
+}
+
+/* Barra de controles compacta */
+.mas-avatar-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    padding: 4px 6px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 6px 16px rgba(15, 23, 42, 0.22);
+}
+
+.mas-avatar-ctrl {
+    width: 26px;
+    height: 26px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: #F8FAFC;
+    font-size: 12px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.mas-avatar-ctrl:hover {
+    background: rgba(255, 255, 255, 0.16);
+}
+
+.mas-avatar-ctrl:active {
+    transform: scale(0.92);
+}
+
+.mas-avatar-ctrl-desktop {
+    display: none;
+}
+
+/* ---- ORBE COMPACTO (MINIMIZADO) ---- */
+.mas-avatar-orb {
+    position: fixed;
+    right: 16px;
+    bottom: calc(var(--nav-height) + 84px);
+    height: 46px;
+    padding: 0 14px 0 8px;
+    border-radius: 999px;
+    border: 1.5px solid rgba(96, 165, 250, 0.55);
+    background: linear-gradient(135deg, #0F172A, #1E293B);
+    color: #fff;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 700;
+    display: none;
+    align-items: center;
+    gap: 7px;
+    box-shadow: 0 8px 22px rgba(15, 23, 42, 0.28);
+    cursor: pointer;
+    pointer-events: auto;
+    transition: transform 0.18s ease;
+}
+
+.mas-avatar-root.is-minimized .mas-avatar-orb,
+.mas-avatar-root.is-screen-compact .mas-avatar-orb {
+    display: flex;
+}
+
+.mas-avatar-orb:hover {
+    transform: translateY(-2px);
+}
+
+.mas-avatar-orb-core {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, var(--av-accent), var(--av-pink));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    overflow: hidden;
+}
+
+.mas-avatar-orb-photo,
+.mas-drawer-orb-photo {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top center;
+    display: block;
+}
+
+.mas-avatar-orb-ring {
+    position: absolute;
+    left: 8px;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 2px solid rgba(96, 165, 250, 0.55);
+    animation: mas-orb-ping 2.4s ease-out infinite;
+    pointer-events: none;
+}
+
+/* ---- BACKDROP Y DRAWER DE CHAT ---- */
+.mas-avatar-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.42);
+    backdrop-filter: blur(2px);
+    opacity: 0;
+    transition: opacity 0.24s ease;
+    pointer-events: auto;
+    z-index: var(--av-drawer-z);
+}
+
+.mas-avatar-backdrop.is-open {
+    opacity: 1;
+}
+
+.mas-avatar-drawer {
+    display: none;
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-width: 430px;
+    height: min(82vh, 650px);
+    background: var(--bg);
+    border-radius: 24px 24px 0 0;
+    box-shadow: 0 -10px 40px rgba(15, 23, 42, 0.25);
+    flex-direction: column;
+    overflow: hidden;
+    pointer-events: auto;
+    transform: translateY(100%);
+    transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+    z-index: calc(var(--av-drawer-z) + 1);
+}
+
+.mas-avatar-drawer.is-open {
+    transform: translateY(0);
+}
+
+.mas-drawer-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 16px;
+    background: linear-gradient(135deg, #0F172A, #1E293B);
+    color: #fff;
+    flex-shrink: 0;
+}
+
+.mas-drawer-identity {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.mas-drawer-orb {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, var(--av-accent), var(--av-pink));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 17px;
+    box-shadow: 0 0 14px rgba(59, 130, 246, 0.45);
+    flex-shrink: 0;
+    overflow: hidden;
+    border: 2px solid rgba(96, 165, 250, 0.7);
+}
+
+.mas-drawer-orb[data-state="speaking"] {
+    animation: mas-halo-pulse 0.8s ease-in-out infinite;
+}
+
+.mas-drawer-orb[data-state="listening"] {
+    background: linear-gradient(135deg, #EF4444, #F43F5E);
+    animation: mas-halo-pulse 0.6s ease-in-out infinite;
+}
+
+.mas-drawer-title {
+    font-size: 14.5px;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.mas-drawer-status {
+    font-size: 11.5px;
+    color: #93C5FD;
+    margin-top: 2px;
+}
+
+.mas-drawer-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.mas-drawer-icon-btn {
+    width: 32px;
+    height: 32px;
+    border: none;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+    font-size: 16px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.mas-drawer-messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.mas-msg {
+    display: flex;
+    flex-direction: column;
+    max-width: 90%;
+}
+
+.mas-msg-user {
+    align-self: flex-end;
+}
+
+.mas-msg-bot {
+    align-self: flex-start;
+}
+
+.mas-msg-bubble {
+    padding: 10px 13px;
+    border-radius: 16px;
+    font-size: 13.5px;
+    line-height: 1.45;
+    word-break: break-word;
+}
+
+.mas-msg-user .mas-msg-bubble {
+    background: linear-gradient(135deg, var(--av-accent), var(--av-accent-2));
+    color: #fff;
+    border-bottom-right-radius: 4px;
+}
+
+.mas-msg-bot .mas-msg-bubble {
+    background: var(--bg-card);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    border-bottom-left-radius: 4px;
+    box-shadow: var(--shadow-sm);
+}
+
+/* Tarjetas de producto dentro del chat */
+.mas-chat-products {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.mas-chat-product {
+    display: flex;
+    gap: 10px;
+    padding: 8px;
+    border-radius: 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    align-items: center;
+}
+
+.mas-chat-product-img {
+    width: 56px;
+    height: 56px;
+    border-radius: 10px;
+    object-fit: cover;
+    background: #fff;
+    flex-shrink: 0;
+}
+
+.mas-chat-product-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.mas-chat-product-name {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    line-height: 1.25;
+}
+
+.mas-chat-product-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-top: 4px;
+}
+
+.mas-chat-product-price {
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--av-accent);
+}
+
+.mas-chat-stock {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 999px;
+}
+
+.mas-chat-stock.in {
+    background: var(--success-bg);
+    color: #15803D;
+}
+
+.mas-chat-stock.out {
+    background: var(--danger-bg);
+    color: var(--danger);
+}
+
+.mas-chat-product-actions {
+    display: flex;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.mas-chat-btn-secondary,
+.mas-chat-btn-primary {
+    border: none;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 5px 10px;
+    cursor: pointer;
+    transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.mas-chat-btn-secondary {
+    background: var(--border-light);
+    color: var(--text-primary);
+}
+
+.mas-chat-btn-primary {
+    background: var(--av-accent);
+    color: #fff;
+}
+
+.mas-chat-btn-primary.is-added {
+    background: #16A34A;
+}
+
+/* Chips de categorías y acciones */
+.mas-chat-categories,
+.mas-chat-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+}
+
+.mas-chat-cat-chip,
+.mas-chat-action-btn {
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.mas-chat-cat-chip:hover,
+.mas-chat-action-btn:hover {
+    border-color: var(--av-accent);
+    background: #EFF6FF;
+}
+
+.mas-chat-action-btn.is-wa {
+    background: #25D366;
+    border-color: #25D366;
+    color: #fff;
+}
+
+.mas-chat-action-btn.is-wa:hover {
+    background: #1EBE5A;
+}
+
+/* Barra de accesos rápidos */
+.mas-drawer-quick {
+    display: flex;
+    gap: 6px;
+    padding: 8px 12px;
+    overflow-x: auto;
+    border-top: 1px solid var(--border-light);
+    background: var(--bg-card);
+    flex-shrink: 0;
+    scrollbar-width: none;
+}
+
+.mas-drawer-quick::-webkit-scrollbar {
+    display: none;
+}
+
+.mas-quick-chip {
+    flex-shrink: 0;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 11px;
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.mas-quick-chip:hover {
+    border-color: var(--av-accent);
+    color: var(--av-accent);
+}
+
+/* Formulario de entrada */
+.mas-drawer-form {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+    background: var(--bg-card);
+    border-top: 1px solid var(--border);
+    flex-shrink: 0;
+}
+
+.mas-drawer-input {
+    flex: 1;
+    height: 40px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 0 14px;
+    font-family: inherit;
+    font-size: 13.5px;
+    color: var(--text-primary);
+    background: var(--bg);
+    outline: none;
+}
+
+.mas-drawer-input:focus {
+    border-color: var(--av-accent);
+    background: #fff;
+}
+
+.mas-drawer-mic,
+.mas-drawer-send {
+    width: 40px;
+    height: 40px;
+    border: none;
+    border-radius: 50%;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    flex-shrink: 0;
+}
+
+.mas-drawer-mic {
+    background: var(--border-light);
+    color: var(--text-primary);
+}
+
+.mas-drawer-mic.is-listening {
+    background: var(--av-pink);
+    color: #fff;
+    animation: mas-halo-pulse 0.7s ease-in-out infinite;
+}
+
+.mas-drawer-send {
+    background: linear-gradient(135deg, var(--av-accent), var(--av-accent-2));
+    color: #fff;
+}
+
+/* ---- DESKTOP (>= 768px): Avatar junto al panel estilo waoo.pe ---- */
+@media (min-width: 768px) {
+    .mas-avatar-stage {
+        right: 24px;
+        bottom: 92px;
+    }
+
+    .mas-avatar-stage[data-scale="0"] .mas-avatar-media-frame {
+        width: 132px;
+        height: 216px;
+    }
+
+    .mas-avatar-stage[data-scale="1"] .mas-avatar-media-frame {
+        width: 174px;
+        height: 284px;
+    }
+
+    .mas-avatar-stage[data-scale="2"] .mas-avatar-media-frame {
+        width: 218px;
+        height: 356px;
+    }
+
+    .mas-avatar-ctrl-desktop {
+        display: flex;
+    }
+
+    .mas-avatar-bubble {
+        right: 24px;
+        bottom: 420px;
+        width: 280px;
+    }
+
+    .mas-avatar-drawer {
+        top: 16px;
+        right: 16px;
+        bottom: 16px;
+        height: auto;
+        width: 390px;
+        border-radius: 22px;
+        transform: translateX(calc(100% + 24px));
+    }
+
+    .mas-avatar-drawer.is-open {
+        transform: translateX(0);
+    }
+
+    /* Cuando se abre el chat en desktop, el avatar se posiciona junto al drawer */
+    .mas-avatar-root.is-drawer-open .mas-avatar-stage {
+        right: 422px;
+        bottom: 28px;
+        z-index: calc(var(--av-drawer-z) + 2);
+    }
+}
+
+/* ---- ANIMACIONES ---- */
+@keyframes mas-avatar-breathe {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-3px); }
+}
+
+@keyframes mas-avatar-blink {
+    0%, 92%, 100% { transform: scaleY(1); }
+    96% { transform: scaleY(0.12); }
+}
+
+@keyframes mas-halo-pulse {
+    0%, 100% { transform: scale(1); opacity: 0.75; }
+    50% { transform: scale(1.12); opacity: 1; }
+}
+
+@keyframes mas-wave-bar {
+    0% { height: 4px; }
+    100% { height: 14px; }
+}
+
+@keyframes mas-orb-ping {
+    0% { transform: scale(1); opacity: 0.8; }
+    100% { transform: scale(1.45); opacity: 0; }
+}
+
+@keyframes mas-cutout-breathe {
+    0%, 100% { transform: translateY(0) scale(1); }
+    50% { transform: translateY(-3px) scale(1.008); }
+}
+
+@keyframes mas-cutout-speak {
+    0%, 100% { transform: translateY(0) scale(1.012); }
+    50% { transform: translateY(-4px) scale(1.022); }
+}

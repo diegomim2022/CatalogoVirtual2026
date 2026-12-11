@@ -1,0 +1,119 @@
+{
+  "version": "1.0.0",
+  "name": "Sofía",
+  "brandTitle": "Sofía · Más Accesorios",
+  "role": "Asesora Virtual",
+  "greeting": "¡Hola! Soy Sofía ✨ Pregúntame por cualquier accesorio, precios mayoristas o cómo hacer tu pedido.",
+  "placeholderNote": "Modo vista previa: agrega tus clips .webm/.mov en avatar/clips/ y actualiza este manifiesto.",
+  "media": {
+    "baseUrl": "avatar/clips/",
+    "poster": "sofia_reposo.webp",
+    "headshot": "sofia_head.webp",
+    "crossfadeMs": 160,
+    "idleIntervalMs": 9000,
+    "poses": {
+      "reposo": "sofia_reposo.webp",
+      "saludo": "sofia_saludo.webp",
+      "hablando": "sofia_hablando.webp"
+    },
+    "clips": {
+      "saludo": { "webm": "", "mov": "", "loop": false },
+      "reposo": [
+        { "webm": "", "mov": "" }
+      ],
+      "hablando": { "webm": "", "mov": "", "loop": true },
+      "mayorista": { "webm": "", "mov": "", "loop": false },
+      "ofertas": { "webm": "", "mov": "", "loop": false },
+      "categorias": { "webm": "", "mov": "", "loop": false },
+      "carrito": { "webm": "", "mov": "", "loop": false },
+      "envios": { "webm": "", "mov": "", "loop": false },
+      "nanocarbon": { "webm": "", "mov": "", "loop": false },
+      "contacto": { "webm": "", "mov": "", "loop": false }
+    }
+  },
+  "quickReplies": [
+    { "label": "💰 Mayoristas", "query": "precios mayoristas" },
+    { "label": "🔥 Ofertas", "query": "ver ofertas" },
+    { "label": "📦 Categorías", "query": "que categorias tienen" },
+    { "label": "🛒 Mi carrito", "query": "como va mi carrito" },
+    { "label": "🚚 Envíos y pagos", "query": "como son los envios y pagos" },
+    { "label": "📲 WhatsApp", "query": "hablar con un asesor" }
+  ],
+  "intents": [
+    {
+      "id": "saludo",
+      "clip": "saludo",
+      "keywords": ["hola", "buenas", "buenos dias", "buenas tardes", "buenas noches", "hey", "saludos", "que tal"],
+      "reply": "¡Hola! 👋 Bienvenido a **Más Accesorios**. Puedes escribirme el nombre o referencia de lo que buscas (ej. *cargador*, *audífonos*, *cable*) o elegir una opción rápida.",
+      "actions": [
+        { "type": "quick_query", "label": "🔥 Ver ofertas", "value": "ver ofertas" },
+        { "type": "open_wholesale", "label": "💰 Precios mayoristas" }
+      ]
+    },
+    {
+      "id": "mayorista",
+      "clip": "mayorista",
+      "keywords": ["mayorista", "al por mayor", "por mayor", "mayor", "distribuidor", "revender", "precio mayorista", "precios mayoristas", "minimo de compra", "pedido minimo"],
+      "reply": "Para acceder a **precios de Mayorista** el pedido mínimo para nuevos clientes es de **{{wholesaleMin}} COP**. Si ya estás registrado, solo valida tu documento y verás toda la tienda con tarifa mayorista automáticamente.",
+      "actions": [
+        { "type": "open_wholesale", "label": "🔓 Activar precios Mayorista" },
+        { "type": "whatsapp", "label": "📲 Asesor Mayorista", "value": "Hola, quiero información para comprar al por mayor en Más Accesorios." }
+      ]
+    },
+    {
+      "id": "ofertas",
+      "clip": "ofertas",
+      "keywords": ["oferta", "ofertas", "promo", "promocion", "promociones", "descuento", "descuentos", "barato", "rebaja"],
+      "reply": "Estas son las **ofertas destacadas** disponibles ahora mismo en el catálogo:",
+      "special": "promos",
+      "actions": [
+        { "type": "whatsapp", "label": "📲 Consultar promos por WhatsApp", "value": "Hola, quiero conocer las promociones vigentes." }
+      ]
+    },
+    {
+      "id": "categorias",
+      "clip": "categorias",
+      "keywords": ["categoria", "categorias", "catalogo", "que venden", "que productos tienen", "lineas", "secciones"],
+      "reply": "Actualmente tenemos **{{productCount}} productos** organizados en estas categorías. Toca cualquiera para filtrarla al instante:",
+      "special": "categories"
+    },
+    {
+      "id": "carrito",
+      "clip": "carrito",
+      "keywords": ["carrito", "mi pedido", "mis pedidos", "cuanto llevo", "pagar", "confirmar pedido", "como comprar", "como pedir"],
+      "reply": "{{cartSummary}}\n\nPara finalizar tu compra: agrega los productos al carrito, toca **Carrito** en la barra inferior y envíanos el resumen directo a WhatsApp.",
+      "actions": [
+        { "type": "navigate", "label": "🛒 Ir al carrito", "value": "cart" },
+        { "type": "navigate", "label": "📋 Mis pedidos", "value": "orders" }
+      ]
+    },
+    {
+      "id": "envios",
+      "clip": "envios",
+      "keywords": ["envio", "envios", "domicilio", "despacho", "entrega", "cuanto tarda", "pago", "pagos", "transferencia", "nequi", "bancolombia", "contraentrega", "ciudad"],
+      "reply": "Gestionamos **envíos a todo el país** y coordinamos el medio de pago y transportadora directamente por WhatsApp una vez nos envíes tu pedido desde el carrito.",
+      "actions": [
+        { "type": "whatsapp", "label": "📲 Cotizar envío por WhatsApp", "value": "Hola, quisiera consultar tiempos y costos de envío para mi ciudad." }
+      ]
+    },
+    {
+      "id": "nanocarbon",
+      "clip": "nanocarbon",
+      "keywords": ["nanocarbon", "nano carbon", "hidrogel", "protector pantalla", "lamina", "plotter", "corte"],
+      "reply": "Contamos con la sección especializada de **Nanocarbon** para pedidos de protectores por referencia de equipo.",
+      "actions": [
+        { "type": "open_nano", "label": "🛡️ Abrir Nanocarbon" },
+        { "type": "whatsapp", "label": "📲 Consultar Nanocarbon", "value": "Hola, necesito información sobre protectores Nanocarbon." }
+      ]
+    },
+    {
+      "id": "contacto",
+      "clip": "contacto",
+      "keywords": ["asesor", "whatsapp", "telefono", "numero", "contacto", "humano", "vendedor", "soporte", "ayuda", "garantia", "horario", "ubicacion", "direccion"],
+      "reply": "Puedes hablar directamente con nuestro equipo de **Más Accesorios** por WhatsApp para atención personalizada, garantías o pedidos especiales.",
+      "actions": [
+        { "type": "whatsapp", "label": "📲 Escribir por WhatsApp", "value": "Hola, necesito ayuda de un asesor de Más Accesorios." }
+      ]
+    }
+  ]
+}

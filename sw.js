@@ -1,9 +1,10 @@
 // Service Worker — Catálogo Digital de Pedidos
-const CACHE_NAME = 'catalogo-v3.10';
+const CACHE_NAME = 'catalogo-v3.12';
 const STATIC_ASSETS = [
     './',
     'index.html',
     'styles.css',
+    'css/avatar.css',
     'js/main.js',
     'js/auth.js',
     'js/admin.js',
@@ -13,6 +14,13 @@ const STATIC_ASSETS = [
     'js/zoom.js',
     'js/catalog.js',
     'js/detail.js',
+    'js/avatar.js',
+    'js/avatar-engine.js',
+    'avatar/manifest.json',
+    'avatar/clips/sofia_reposo.webp',
+    'avatar/clips/sofia_saludo.webp',
+    'avatar/clips/sofia_hablando.webp',
+    'avatar/clips/sofia_head.webp',
     'nano.js',
     'LogoMas.png',
     'icon-192.png',
@@ -57,6 +65,11 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
+    // Don't intercept video streams (allows native HTTP Range requests & avoids bloating PWA cache)
+    if (/\.(webm|mov|mp4)$/i.test(url.pathname)) {
+        return;
+    }
+
     // 1. NUNCA cachear respuestas de Google Sheets ni APIs (siempre red)
     if (url.hostname === 'docs.google.com' || url.hostname === 'script.google.com') {
         event.respondWith(fetch(event.request));
@@ -69,6 +82,7 @@ self.addEventListener('fetch', (event) => {
                    url.pathname.endsWith('.html');
     const isCode = url.pathname.endsWith('.js') ||
                    url.pathname.endsWith('.css') ||
+                   url.pathname.endsWith('avatar/manifest.json') ||
                    event.request.destination === 'script' ||
                    event.request.destination === 'style';
 

@@ -66,6 +66,7 @@ import {
   sendPromoWhatsApp
 } from './admin.js';
 import { initData } from './data.js';
+import { initAvatar, notifyAvatarScreenChange } from './avatar.js';
 
 // ---- NAVIGATION ----
 export function navigateTo(screenId) {
@@ -107,6 +108,9 @@ export function navigateTo(screenId) {
 
   // Scroll to top
   window.scrollTo(0, 0);
+
+  // Sincronizar estado visual del avatar con la pantalla activa
+  notifyAvatarScreenChange(screenId);
 }
 
 // ---- INITIALIZATION (consolidated single listener) ----
@@ -174,6 +178,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Start directly on home catalog and load data
   navigateTo('home');
   initData();
+  initAvatar();
 });
 
 // ---- PUENTE GLOBAL PARA ES MODULES ----
